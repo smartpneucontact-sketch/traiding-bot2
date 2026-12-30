@@ -119,6 +119,39 @@ def _day_pl_fields(equity, last_equity) -> dict:
             "day_pl_pct": round(day_pl / le * 100.0, 4)}
 
 
+def _frozen_baseline_adjustment(mc, last_equity: float) -> float:
+    """Dollars to add to Alpaca's last_equity so the day-P&L baseline
+    describes the same book as the live equity.
+
+    2026-12: Alpaca's last_equity leaves out a position whose asset went
+    inactive (TECH, frozen since 2026-12-03) while live equity counts it,
+    so every tile showed a permanent +16% / +17% / +29% "today". The
+    cut-loss scanner verifies and records the difference at each session's
+    first tick (state["cutloss_anchor_check"], core.risk); this reuses
+    that record instead of re-deriving anything:
+      - same last_equity as the scanner saw → exactly what it added;
+      - last_equity has since rolled to a newer close → the value of the
+        non-tradable positions still held (the roll leaves them out too).
+    A record older than five days, or one in which nothing was verified,
+    adds nothing. Never raises."""
+    try:
+        chk = (_load_model_state(mc.name) or {}).get("cutloss_anchor_check") or {}
+        # Only what the scanner VERIFIED and put into its own baseline (a
+        # partly verified check counts for its verified part).
+        if not float(chk.get("added") or 0.0) > 0:
+            return 0.0
+        rec_date = datetime.strptime(str(chk.get("date")), "%Y-%m-%d").date()
+        if (datetime.now().date() - rec_date).days > 5:
+            return 0.0
+        if abs(float(chk.get("last_equity") or 0.0) - float(last_equity)) < 0.01:
+            adj = float(chk.get("added") or 0.0)
+        else:
+            adj = float(chk.get("frozen_value") or 0.0)
+        return adj if (adj > 0 and np.isfinite(adj)) else 0.0
+    except Exception:
+        return 0.0
+
+
 # Per-(model, ET-date) cache for the derived day-P&L baseline. Alpaca's
 # paper API has been observed returning last_equity='0' for ACTIVE funded
 # accounts (both slots, 2026-07-23), which the _day_pl_fields guard rightly
@@ -141,6 +174,9 @@ def _resolve_last_equity(mc, raw_last_equity, logger):
     try:
         le = float(raw_last_equity)
         if le > 0 and np.isfinite(le):
+            adj = _frozen_baseline_adjustment(mc, le)
+            if adj > 0:
+                return le + adj, "alpaca+frozen"
             return le, "alpaca"
     except (TypeError, ValueError):
         pass
@@ -909,6 +945,18 @@ def api_status():
                 "daily_min_dd_ts": state.get("cutloss_daily_min_dd_ts"),
                 "tier1_pct": tier1,
                 "anchor": state.get("daily_portfolio_start"),
+                # 2026-12-29: the session baseline check (which positions
+                # the broker will not trade, what was added to its
+                # last_equity) and the one-scaling-per-tier record.
+                "anchor_check": {
+                    k: v for k, v in
+                    (state.get("cutloss_anchor_check")
+                     if isinstance(state.get("cutloss_anchor_check"), dict)
+                     else {}).items()
+                    if k in ("date", "status", "anchor", "last_equity", "gap",
+                             "frozen", "frozen_value", "added", "residual",
+                             "booked", "attempts", "closed", "verified")},
+                "tier_session": state.get("cutloss_tier_session"),
             },
             "run_count": state.get("run_count", 0),
             "data_guard_aborts": int(state.get("data_guard_aborts", 0) or 0),
@@ -3385,6 +3433,9 @@ def ready():
     # Non-blocking notes that ride along in "warnings" (defined up front:
     # the per-slot loop below appends to it — review round 6).
     inv_warnings_extra: list[str] = []
+    # Standing notes about handled non-tradable positions: appended AFTER
+    # the warnings cap so they can never crowd a real warning out.
+    baseline_notes: list[str] = []
     if bot_status.get("last_run_status") == "error":
         problems.append(f"last run errored: {bot_status.get('last_error')}")
     # Repeating data-guard aborts: runs "complete" (refreshing the last-run
@@ -3399,6 +3450,68 @@ def ready():
                     f"{mc.name}: {n} consecutive data-guard aborts — runs are "
                     f"completing without trading (check stock count vs "
                     f"MIN_STOCKS_REQUIRED)")
+            # Session baseline check (2026-12-29): the stop-loss drawdown is
+            # measured from Alpaca's last_equity, which left a frozen
+            # position out for 17 sessions and hid every loss short of -20%.
+            # A gap between last_equity and the positions' own numbers that
+            # no non-tradable position explains is a readiness problem when
+            # it is large enough to move the tiers; a handled one is a note.
+            try:
+                _chk = _mst.get("cutloss_anchor_check") or {}
+                if not isinstance(_chk, dict):
+                    _chk = {}
+                if _chk.get("date") in (_et_today_iso(),
+                                        datetime.now().strftime("%Y-%m-%d")):
+                    from core.risk import (ANCHOR_GAP_ALARM_FRAC,
+                                           _ANCHOR_MAX_ATTEMPTS)
+                    _status = _chk.get("status")
+                    _le = float(_chk.get("last_equity") or 0.0)
+                    _gap = float(_chk.get("gap") or 0.0)
+                    _added = float(_chk.get("added") or 0.0)
+                    # What the check could NOT account for: the whole gap
+                    # when nothing was verified, else the part left over.
+                    _resid = _chk.get("residual")
+                    _resid = (_gap - _added) if _resid is None else float(_resid)
+                    _attempts = int(_chk.get("attempts") or 1)
+                    _alarm = _le > 0 and abs(_resid) >= ANCHOR_GAP_ALARM_FRAC * _le
+                    if _status in ("unexplained", "lookup_failed") and _le > 0:
+                        _msg = (f"{mc.name}: stop-loss baseline UNVERIFIED — the broker's "
+                                f"last_equity and its positions disagree by ${_gap:+,.0f} "
+                                f"({_gap / _le:+.1%})"
+                                + (f", ${_added:,.0f} of it verified and in the baseline"
+                                   if _added > 0 else "")
+                                + f"; the session drawdown may be off by ${_resid:+,.0f}")
+                        if _attempts < _ANCHOR_MAX_ATTEMPTS and not _chk.get("closed"):
+                            # Still being re-checked at every scanner tick.
+                            inv_warnings_extra.append(
+                                _msg + f" (re-checking, attempt {_attempts}/{_ANCHOR_MAX_ATTEMPTS})")
+                        elif _alarm:
+                            problems.append(_msg)
+                        else:
+                            inv_warnings_extra.append(_msg)
+                    elif _status in ("unchecked", "check_error", "no_baseline"):
+                        inv_warnings_extra.append(
+                            f"{mc.name}: stop-loss baseline NOT CHECKED today ({_status}) — "
+                            f"the session drawdown is measured from the broker's "
+                            f"last_equity as reported")
+                    else:
+                        if _alarm:
+                            problems.append(
+                                f"{mc.name}: stop-loss baseline only partly verified — "
+                                f"${_resid:+,.0f} ({_resid / _le:+.1%}) of the difference "
+                                f"between the broker's last_equity and its positions is "
+                                f"not accounted for")
+                        if _chk.get("frozen"):
+                            _fz = _chk["frozen"]
+                            baseline_notes.append(
+                                f"{mc.name}: non-tradable position(s) {sorted(_fz)} "
+                                f"(${sum(float(v or 0) for v in _fz.values()):,.0f}) — "
+                                + (f"stop-loss baseline corrected by ${_added:,.0f}"
+                                   if _added > 0
+                                   else "broker baseline already consistent")
+                                + "; kept out of the tier book")
+            except Exception:
+                pass
             # An auction-day completion that was deferred (orders still
             # live at run time) and never completed by a later main run.
             if _mst.get("auction_completion_deferred") == _et_today_iso():
@@ -3596,7 +3709,7 @@ def ready():
     return jsonify({
         "ready": ok,
         "problems": problems,
-        "warnings": inv_warnings,
+        "warnings": inv_warnings + baseline_notes,
         "last_run_at": bot_status.get("last_run_at"),
         "last_run_status": bot_status.get("last_run_status"),
     }), (200 if ok else 503)

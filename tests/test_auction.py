@@ -602,40 +602,65 @@ def test_auction_stage_skips_data_phase_when_no_slot_is_due(tmp_path, monkeypatc
 
 # ───────────── enablement: migration + manifest pin ─────────────────────
 
-def test_exec_style_migration_flips_only_the_enabled_process_slot(monkeypatch):
+def test_exec_style_migration_reverts_every_auction_slot(monkeypatch):
+    """2026-12-29 (AUCTION1 = REVERT): the migration now takes slots OFF
+    the opening auction. A volume config stamped by the 2026-10 version
+    (process slot on "auction") is moved back to marketable-limit once;
+    slots on any other style are never touched."""
     import core.config as config_mod
     saved = []
     monkeypatch.setattr(config_mod, "save_model_config", lambda cfg: saved.append(dict(cfg)))
-    cfg = {"slots": [
-        {"slot_id": 1, "model": "combo_v2", "enabled": True, "exec_style": "marketable_limit"},
-        {"slot_id": 2, "model": "combo_v2_exp", "enabled": True, "exec_style": "marketable_limit"},
-        {"slot_id": 3, "model": "combo_v2_process", "enabled": True, "exec_style": "marketable_limit",
+    cfg = {"exec_style_migration": "2026-10-auction-v1", "slots": [
+        {"slot_id": 1, "model": "combo_v2", "enabled": True, "exec_style": "marketable_limit",
          "exec_limit_buffer_bps": 10.0},
-        {"slot_id": 4, "model": "combo_v2_process", "enabled": False, "exec_style": "marketable_limit"},
+        {"slot_id": 2, "model": "combo_v2_exp", "enabled": True, "exec_style": "marketable_limit"},
+        {"slot_id": 3, "model": "combo_v2_process", "enabled": True, "exec_style": "auction",
+         "exec_limit_buffer_bps": 10.0, "exec_auction_buffer_bps": 100.0},
+        {"slot_id": 4, "model": "combo_v2_process", "enabled": False, "exec_style": "market"},
     ]}
     out = config_mod._migrate_exec_style(cfg)
     by_id = {s["slot_id"]: s for s in out["slots"]}
-    assert by_id[3]["exec_style"] == "auction"
-    assert by_id[3]["exec_auction_buffer_bps"] == 100.0 and by_id[3]["exec_limit_buffer_bps"] == 10.0
+    assert by_id[3]["exec_style"] == "marketable_limit"
+    assert by_id[3]["exec_limit_buffer_bps"] == 10.0             # its own buffer kept
+    assert by_id[3]["exec_auction_buffer_bps"] == 100.0          # dormant field left alone
     assert by_id[1]["exec_style"] == "marketable_limit" and by_id[2]["exec_style"] == "marketable_limit"
-    assert by_id[4]["exec_style"] == "marketable_limit"          # disabled slot untouched
+    assert by_id[4]["exec_style"] == "market"                    # other styles untouched
+    assert config_mod.EXEC_STYLE_VERSION == "2026-12-auction-revert-v1"
     assert out["exec_style_migration"] == config_mod.EXEC_STYLE_VERSION and len(saved) == 1
     # Idempotent: a second call neither rewrites nor re-saves.
     config_mod._migrate_exec_style(out)
     assert len(saved) == 1
-    # One-shot: an operator REVERT after the stamp is never re-applied.
-    out["slots"][2]["exec_style"] = "marketable_limit"
+    # One-shot: a deliberate operator change after the stamp is never undone.
+    out["slots"][2]["exec_style"] = "auction"
     config_mod._migrate_exec_style(out)
-    assert out["slots"][2]["exec_style"] == "marketable_limit" and len(saved) == 1
+    assert out["slots"][2]["exec_style"] == "auction" and len(saved) == 1
 
 
-def test_manifest_pins_auction_on_the_process_slot_only():
+def test_exec_style_migration_leaves_a_fresh_config_alone(monkeypatch):
+    """No stamp, no auction slot (a new deployment / the default config):
+    nothing is rewritten, the stamp is set, and no slot is ever moved ONTO
+    the auction any more."""
+    import core.config as config_mod
+    saved = []
+    monkeypatch.setattr(config_mod, "save_model_config", lambda cfg: saved.append(dict(cfg)))
+    cfg = {"slots": [
+        {"slot_id": 3, "model": "combo_v2_process", "enabled": True, "exec_style": "marketable_limit",
+         "exec_limit_buffer_bps": 10.0},
+        {"slot_id": 5, "model": "combo_v2_process", "enabled": True},      # legacy: no style key
+    ]}
+    out = config_mod._migrate_exec_style(cfg)
+    assert out["slots"][0]["exec_style"] == "marketable_limit"
+    assert "exec_style" not in out["slots"][1]
+    assert out["exec_style_migration"] == config_mod.EXEC_STYLE_VERSION and len(saved) == 1
+
+
+def test_manifest_pins_no_slot_on_the_auction():
     import json
     from pathlib import Path
     import core.invariants as inv
     m = json.loads((Path(inv.MANIFEST_PATH)).read_text())
-    assert m["slots"]["combo_v2_process"]["exec_style"] == "auction"
-    assert m["slots"]["combo_v2_process"]["exec_auction_buffer_bps"] == 100.0
-    assert m["slots"]["combo_v2"]["exec_style"] == "marketable_limit"
-    assert m["slots"]["combo_v2_exp"]["exec_style"] == "marketable_limit"
-    assert "exec_auction_buffer_bps" in inv._SLOT_FIELDS
+    for slot in ("combo_v2", "combo_v2_exp", "combo_v2_process"):
+        assert m["slots"][slot]["exec_style"] == "marketable_limit"
+        assert m["slots"][slot]["exec_limit_buffer_bps"] == 10.0
+    assert "exec_auction_buffer_bps" not in m["slots"]["combo_v2_process"]
+    assert "exec_auction_buffer_bps" in inv._SLOT_FIELDS          # still pinnable

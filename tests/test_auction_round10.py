@@ -308,3 +308,113 @@ def test_blocked_warning_never_advises_a_forced_rerun_during_a_cooldown(tmp_path
     state.pop("reentry_cooldown_until")
     w = [x for x in c.get("/ready").get_json()["warnings"] if "ABC" in x]
     assert w and "re-run the slot once they settle" in w[0]
+
+
+# ───────────── 2026-12-30: the scanner's tiers are held while a rebalance trades ─────────────
+
+def test_rebalance_marker_is_set_while_trading_and_cleared_after(tmp_path, monkeypatch):
+    """core.state.set_rebalance_trading: on from just before the rebalance
+    trades until the post-rebalance anchor is written, off afterwards —
+    the scanner's Tier 1/2 are held exactly for that window."""
+    from core.state import rebalance_trading
+    mc = make_mc(tmp_path, exec_style="marketable_limit", name="combo_v2")
+    seen = []
+    _wire_runner(monkeypatch, {"AAA": 1.0})
+    monkeypatch.setattr(runner_mod, "rebalance_portfolio",
+                        lambda *a, **kw: (seen.append(("trading", rebalance_trading(mc.name))),
+                                          {"dry_run": False})[1])
+    monkeypatch.setattr("core.risk.refresh_daily_book_anchor_after_rebalance",
+                        lambda *a, **kw: seen.append(("anchor refresh", rebalance_trading(mc.name))))
+    save_state({"last_rebalance": None, "history": []}, mc)
+    prev = runner_mod._previous_session_iso(_today_ny())
+    assert not rebalance_trading(mc.name)
+    runner_mod.run_single_model(mc, _panel([prev]), pd.DataFrame(), macro_data={}, stage="main")
+    assert seen == [("trading", True), ("anchor refresh", True)]
+    assert not rebalance_trading(mc.name)
+    assert load_state(mc)["last_rebalance"]
+
+
+def test_rebalance_marker_is_cleared_when_the_rebalance_raises(tmp_path, monkeypatch):
+    from core.state import rebalance_trading
+    mc = make_mc(tmp_path, exec_style="marketable_limit", name="combo_v2")
+    _wire_runner(monkeypatch, {"AAA": 1.0})
+    seen = []
+
+    def boom(*a, **kw):
+        seen.append(rebalance_trading(mc.name))
+        raise RuntimeError("venue down")
+    monkeypatch.setattr(runner_mod, "rebalance_portfolio", boom)
+    save_state({"last_rebalance": None, "history": []}, mc)
+    prev = runner_mod._previous_session_iso(_today_ny())
+    try:
+        runner_mod.run_single_model(mc, _panel([prev]), pd.DataFrame(), macro_data={}, stage="main")
+    except RuntimeError:
+        pass
+    assert seen == [True]
+    assert not rebalance_trading(mc.name)
+
+
+def test_rebalance_marker_is_cleared_on_a_skipped_or_aborted_rebalance(tmp_path, monkeypatch):
+    """Not-rebalanced exits: orders still live at the venue (the rebalance
+    returns without trading) and a dry run (the marker is never set)."""
+    from core.state import rebalance_trading
+    mc = make_mc(tmp_path, exec_style="marketable_limit", name="combo_v2")
+    _wire_runner(monkeypatch, {"AAA": 1.0}, rebalance_result={"dry_run": False, "aborted_open_orders": True})
+    save_state({"last_rebalance": None, "history": []}, mc)
+    prev = runner_mod._previous_session_iso(_today_ny())
+    runner_mod.run_single_model(mc, _panel([prev]), pd.DataFrame(), macro_data={}, stage="main")
+    assert not rebalance_trading(mc.name)
+    assert load_state(mc).get("last_rebalance") is None
+    seen = []
+    monkeypatch.setattr(runner_mod, "rebalance_portfolio",
+                        lambda *a, **kw: (seen.append(rebalance_trading(mc.name)), {"dry_run": True})[1])
+    runner_mod.run_single_model(mc, _panel([prev]), pd.DataFrame(), macro_data={}, dry_run=True, stage="main")
+    assert seen == [False] and not rebalance_trading(mc.name)
+
+
+def test_pipeline_clears_the_marker_when_a_slot_dies_after_setting_it(tmp_path, monkeypatch):
+    """An exception between the rebalance and its bookkeeping (outside
+    rebalance_portfolio) used to leave Tier 1/2 held until the marker's
+    15-minute expiry. The pipeline's per-slot `finally` clears it — for
+    the failing slot and without touching the next one's run."""
+    from core.state import rebalance_trading, set_rebalance_trading
+    a = make_mc(tmp_path / "a", exec_style="marketable_limit", name="combo_v2")
+    b = make_mc(tmp_path / "b", exec_style="marketable_limit", name="combo_v2_exp")
+    monkeypatch.setattr(runner_mod, "get_active_models", lambda: [a, b])
+    monkeypatch.setattr("core.invariants.run_invariant_checks", lambda lg: None)
+    monkeypatch.setattr(runner_mod, "get_tradeable_symbols", lambda lg, rp: ["X"])
+    monkeypatch.setattr(runner_mod, "download_bars", lambda syms, days, lg, rp: {"X": object()})
+    monkeypatch.setattr(runner_mod, "download_macro", lambda days, lg, rp: {})
+    monkeypatch.setattr(runner_mod, "compute_macro_features", lambda m: pd.DataFrame())
+    seen = []
+
+    def rsm(mc, *a_, **kw):
+        seen.append((mc.name, rebalance_trading("combo_v2")))
+        set_rebalance_trading(mc.name, True)            # the rebalance starts trading ...
+        if mc.name == "combo_v2":
+            raise RuntimeError("died between the rebalance and its bookkeeping")
+        set_rebalance_trading(mc.name, False)
+    monkeypatch.setattr(runner_mod, "run_single_model", rsm)
+    with pytest.raises(RuntimeError, match="combo_v2"):
+        runner_mod.run_pipeline(stage="main")
+    assert seen == [("combo_v2", False), ("combo_v2_exp", False)]   # cleared before the next slot ran
+    assert not rebalance_trading("combo_v2") and not rebalance_trading("combo_v2_exp")
+
+
+def test_a_dry_pipeline_run_leaves_a_live_marker_alone(tmp_path, monkeypatch):
+    from core.state import rebalance_trading, set_rebalance_trading
+    a = make_mc(tmp_path, exec_style="marketable_limit", name="combo_v2")
+    monkeypatch.setattr(runner_mod, "get_active_models", lambda: [a])
+    monkeypatch.setattr("core.invariants.run_invariant_checks", lambda lg: None)
+    monkeypatch.setattr(runner_mod, "get_tradeable_symbols", lambda lg, rp: ["X"])
+    monkeypatch.setattr(runner_mod, "download_bars", lambda syms, days, lg, rp: {"X": object()})
+    monkeypatch.setattr(runner_mod, "download_macro", lambda days, lg, rp: {})
+    monkeypatch.setattr(runner_mod, "compute_macro_features", lambda m: pd.DataFrame())
+    monkeypatch.setattr(runner_mod, "run_single_model", lambda mc, *a_, **kw: None)
+    set_rebalance_trading("combo_v2", True)             # a live run is trading
+    try:
+        runner_mod.run_pipeline(stage="main", dry_run=True)
+        assert rebalance_trading("combo_v2")
+    finally:
+        set_rebalance_trading("combo_v2", False)
+

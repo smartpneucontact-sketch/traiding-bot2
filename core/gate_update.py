@@ -185,6 +185,72 @@ def _shortfall_from_result(result: dict, gross_pre, applied_design: float,
         return None, None, False
 
 
+def _result_without_frozen(mc, result: dict | None) -> tuple[dict, float]:
+    """(result, frozen_usd): the rebalance result with the positions the
+    broker will not trade taken out of what the gate bookkeeping reads.
+
+    The reconciliation's achieved gross counts EVERY position. A name
+    frozen at the broker (verified by the scanner's session baseline
+    check — core.risk.frozen_positions_today) is not part of the book the
+    rebalance sized, cannot be traded by the daily pass and is left out of
+    the tier book, so counting it recorded the book ABOVE its design
+    (live, 2026-12-08/09: 103.4% and 104.5% "achieved", and the next
+    morning's pass trimmed the tradable book to compensate). Its rejected
+    exit order is likewise not evidence that the broker refused to fund
+    the book: it is dropped from the rejected names, and its notional
+    (the position's value — the plan exits all of it) is taken out of the
+    order total the fill rate is measured against. What the rest of the
+    book did still counts: on every live rebalance since August part of
+    the orders were unconfirmed when the reconciliation ran (fill rate
+    0.49-0.93), so a tradable book that lands more than 3% short of
+    design is recorded as short and becomes the sticky floor, as before.
+    Returns the original result untouched when nothing is frozen today.
+    Never raises."""
+    try:
+        from core.risk import frozen_positions_today
+        with state_lock:
+            disk = load_state(mc)
+        frozen = {k: float(v or 0.0)
+                  for k, v in frozen_positions_today(disk).items()}
+        frozen_usd = sum(v for v in frozen.values() if v > 0)
+        if not frozen or not isinstance(result, dict):
+            return (result or {}), 0.0
+        res = dict(result)
+        recon = dict(res.get("reconciliation") or {})
+        book = dict(recon.get("book") or {})
+        flow = dict(recon.get("flow") or {})
+        taken = 0.0
+        achieved = book.get("achieved_gross_usd")
+        if achieved and 0.0 < frozen_usd < float(achieved):
+            book["achieved_gross_usd"] = round(float(achieved) - frozen_usd, 2)
+            taken = frozen_usd
+        rejected = list(flow.get("rejected_symbols") or [])
+        kept = [x for x in rejected if _to_alpaca_symbol(str(x)) not in frozen]
+        if len(kept) != len(rejected):
+            flow["rejected_symbols"] = kept
+            flow["n_rejected"] = max(
+                int(flow.get("n_rejected", 0) or 0) - (len(rejected) - len(kept)), 0)
+            # The refused exits can never fill: measure the fill rate on
+            # the orders that could.
+            try:
+                refused_usd = sum(max(frozen.get(_to_alpaca_symbol(str(x)), 0.0), 0.0)
+                                  for x in rejected if x not in kept)
+                orders_usd = float(flow.get("orders_notional_usd") or 0.0)
+                filled_usd = float(flow.get("filled_notional_usd") or 0.0)
+                if refused_usd > 0 and orders_usd - refused_usd > 0 and filled_usd >= 0:
+                    flow["orders_notional_usd"] = round(orders_usd - refused_usd, 2)
+                    if flow.get("fill_rate_notional") is not None:
+                        flow["fill_rate_notional"] = round(
+                            min(filled_usd / (orders_usd - refused_usd), 1.0), 4)
+            except (TypeError, ValueError):
+                pass
+        recon["book"], recon["flow"] = book, flow
+        res["reconciliation"] = recon
+        return res, taken
+    except Exception:
+        return (result or {}), 0.0
+
+
 def _last_funded_rebalance(history: list) -> dict:
     """The most recent history entry that actually traded (carries a
     target_gross_usd / reconciliation and is not a dry or market-closed
@@ -329,6 +395,9 @@ def set_gate_state_at_rebalance(mc, diagnostics: dict, config,
         if gross_pre and gross_final and float(gross_pre) > 0:
             applied_design = float(gross_final) / float(gross_pre)
         applied, floor = applied_design, 1.0
+        # 2026-12-30: positions the broker will not trade are not part of
+        # the book this bookkeeping describes (see _result_without_frozen).
+        result, frozen_usd = _result_without_frozen(mc, result)
         m_real, shortfall, funding_issue = _shortfall_from_result(
             result or {}, gross_pre, applied_design, leverage)
         if shortfall is not None and abs(shortfall - 1.0) > 0.03:
@@ -350,7 +419,9 @@ def set_gate_state_at_rebalance(mc, diagnostics: dict, config,
         if logger:
             logger.info(f"[GATE] {mc.name}: rebalance gate state — applied "
                         f"{applied:.4f} (design {applied_design:.4f}, raw "
-                        f"gate {float(exposure):.4f}), tier floor {floor:.4f}")
+                        f"gate {float(exposure):.4f}), tier floor {floor:.4f}"
+                        + (f"; ${frozen_usd:,.2f} of non-tradable positions "
+                           f"left out of the achieved book" if frozen_usd else ""))
             if floor < 1.0:
                 logger.warning(
                     f"[GATE] {mc.name}: rebalance achieved only "
@@ -660,6 +731,23 @@ def maybe_daily_gate_update(mc, model_bundle: dict, strategy_type: str,
             pos_list = [{**v, "symbol": k} for k, v in positions.items()]
         else:
             pos_list = list(positions or [])
+        # A position the broker will not trade (verified by the scanner's
+        # session baseline check, 2026-12-29) cannot be scaled: leave it
+        # out of the book this pass measures and trades — its order would
+        # only fail, and its frozen price says nothing about the book's
+        # drawdown.
+        try:
+            from core.risk import frozen_symbols_today
+            _stuck = frozen_symbols_today(disk, today_iso)
+        except Exception:
+            _stuck = set()
+        if _stuck:
+            kept = [p for p in pos_list if p.get("symbol") not in _stuck]
+            if len(kept) != len(pos_list):
+                info["non_tradable_excluded"] = sorted(
+                    p.get("symbol") for p in pos_list
+                    if p.get("symbol") in _stuck)
+                pos_list = kept
         if not pos_list:
             info["skipped"] = "no_positions"
             return info
@@ -745,6 +833,68 @@ def maybe_daily_gate_update(mc, model_bundle: dict, strategy_type: str,
                 logger.warning(f"[GATE] {mc.name}: applied multiplier moved "
                                f"during the pass — standing down this run.")
                 return info
+            # Sells still working at the venue (a tier cut from the last
+            # minutes: on 2026-10-30 those market sells took up to four
+            # minutes to fill) have not left the positions this pass just
+            # read. Scaling that book pro-rata would stack on top of them.
+            # Stand down; tomorrow's pass sees the settled book. An
+            # unreadable order list is not evidence of anything: proceed
+            # as before the check existed — unless a tier sold within the
+            # last minutes, when "unreadable" must not be read as "clear".
+            _listed = False
+            try:
+                from core.risk import sum_open_sells
+                _rows = alpaca_request("GET", "v2/orders?status=open&limit=500",
+                                       mc, logger=logger)
+                _listed = isinstance(_rows, list)
+                _working = (sum(sum_open_sells(_rows, {
+                    p.get("symbol"): float(p.get("current_price", 0) or 0)
+                    for p in pos_list}).values())
+                    if _listed else 0.0)
+            except Exception:
+                _working = 0.0
+            if _working > _MIN_TOTAL_DELTA_USD:
+                info["skipped"] = "sell_orders_in_flight"
+                info["in_flight_usd"] = round(_working, 2)
+                logger.warning(
+                    f"[GATE] {mc.name}: ${_working:,.0f} of sell orders are "
+                    f"still working at the venue — standing down this run "
+                    f"(the book is in motion).")
+                return info
+            # A tier sold today: the positions read at the top of this pass
+            # may predate its fills (2026-12-30).
+            try:
+                from core.risk import _TIER_BLIND_WINDOW_S, tier_pass_age_s
+                _tier_age = tier_pass_age_s(fresh, today_iso=today_iso)
+                _window = float(_TIER_BLIND_WINDOW_S)
+            except Exception:
+                _tier_age, _window = None, 300.0
+            if _tier_age is not None:
+                if not _listed and _tier_age < _window:
+                    info["skipped"] = "orders_unreadable_after_tier_pass"
+                    logger.warning(
+                        f"[GATE] {mc.name}: a tier sold {_tier_age:.0f}s ago "
+                        f"and the venue's open orders cannot be read — "
+                        f"standing down this run (the book may be in motion).")
+                    return info
+                # Order list clean: read the positions again, AFTER it, so
+                # the scale is sized on the book the tier left behind.
+                try:
+                    _again = get_positions(mc, logger)
+                except Exception:
+                    _again = None
+                if isinstance(_again, dict):
+                    _again = [{**v, "symbol": k} for k, v in _again.items()]
+                _again = [p for p in (_again or [])
+                          if p.get("symbol") not in _stuck]
+                if not _again:
+                    info["skipped"] = "positions_unreadable_after_tier_pass"
+                    logger.warning(
+                        f"[GATE] {mc.name}: a tier sold today and the "
+                        f"positions could not be read again — standing down "
+                        f"this run.")
+                    return info
+                pos_list = _again
 
         scale = _scale_book(mc, pos_list, factor, journal, logger, dry_run)
         info["action"] = "scaled"
@@ -776,12 +926,16 @@ def maybe_daily_gate_update(mc, model_bundle: dict, strategy_type: str,
         info["achieved_factor"] = round(achieved_factor, 4)
         info["new_applied"] = new_applied
         # Tier anchors must track the new gross (stop_grid semantics:
-        # tier fractions apply to the post-scale day book). Anchored on
-        # SUBMITTED notional — never the pre-cap intention.
-        from core.risk import refresh_daily_book_anchor_after_rebalance
+        # tier fractions apply to the post-scale day book). Driven by the
+        # SUBMITTED notional — never the pre-cap intention. 2026-12-29:
+        # the morning anchor is RESCALED by the executed factor instead of
+        # being replaced by the post-scale gross — on 2026-10-30 that gross
+        # was the book Tier 1 had just cut, and the replaced anchor made
+        # Tier 1 cut it a second time (core.risk.rescale_daily_book_anchor).
+        from core.risk import rescale_daily_book_anchor
         new_gross = book_before + float(scale["submitted_usd"])
-        refresh_daily_book_anchor_after_rebalance(
-            mc, {"target_gross_usd": max(new_gross, 0.0)}, logger,
+        rescale_daily_book_anchor(
+            mc, achieved_factor, max(new_gross, 0.0), logger,
         )
         logger.warning(
             f"[GATE] {mc.name}: book scaled ×{achieved_factor:.4f} "

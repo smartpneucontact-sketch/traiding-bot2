@@ -95,6 +95,8 @@ def _wire(monkeypatch, orders: list, bp: float = 1e9,
     def fake_alpaca(method, endpoint, mc, data=None, logger=None, **kw):
         if endpoint == "v2/account":
             return {"buying_power": str(bp)}
+        if method == "GET" and endpoint.startswith("v2/orders?status=open"):
+            return []      # 2026-12-29 in-flight guard: nothing working
         orders.append(data)
         return {"id": f"o{len(orders)}", "status": "accepted"}
     monkeypatch.setattr(gu, "alpaca_request", fake_alpaca)
@@ -110,6 +112,12 @@ def _wire(monkeypatch, orders: list, bp: float = 1e9,
     monkeypatch.setattr(
         "core.risk.refresh_daily_book_anchor_after_rebalance",
         lambda mc, rb, logger=None: orders.append({"_anchor": rb}))
+    # 2026-12-29: the gate pass RESCALES the morning anchor by the factor
+    # it executed (fallback: the post-scale gross) instead of replacing it.
+    monkeypatch.setattr(
+        "core.risk.rescale_daily_book_anchor",
+        lambda mc, factor, fallback_gross=None, logger=None: orders.append(
+            {"_anchor": {"factor": factor, "target_gross_usd": fallback_gross}}))
 
 
 def _anchor_calls(orders):
@@ -283,6 +291,8 @@ def test_capped_relever_commits_only_what_was_bought(tmp_path, monkeypatch):
     assert load_state(mc)["applied_exposure_multiplier"] == pytest.approx(expected, abs=0.005)
     anchors = _anchor_calls(orders)
     assert anchors and anchors[-1]["target_gross_usd"] == pytest.approx(34_000 + submitted, rel=0.01)
+    # ... and the factor handed to the anchor rescale is the ACHIEVED one.
+    assert anchors[-1]["factor"] == pytest.approx(1 + submitted / 34_000.0, abs=1e-4)
 
 
 def test_total_order_failure_commits_nothing(tmp_path, monkeypatch):

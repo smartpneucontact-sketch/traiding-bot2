@@ -475,8 +475,8 @@ CUTLOSS_CALIBRATION_VERSION = "2026-10-riskfix-v2"
 # itself changes (a bump re-appends any template model still missing).
 SHADOW_SLOTS_VERSION = "2026-07-a3-shadow-v1"
 
-# Stamp written into model_config.json once the opening-auction execution
-# style has been applied to the slot under AUCTION1 measurement.
+# Stamp written into model_config.json by the execution-style migration
+# (_migrate_exec_style). History, oldest first:
 # 2026-10-auction-v1 (2026-10-15): enabled combo_v2_process slots move from
 # marketable-limit to exec_style="auction" — the 09:06 ET stage submits the
 # rebalance as whole-share opening-auction orders (market-on-open sells,
@@ -488,7 +488,19 @@ SHADOW_SLOTS_VERSION = "2026-07-a3-shadow-v1"
 # change of the 2026-07-25 marketable-limit class, recorded in OPS_LOG.md,
 # not a protocol amendment. One-shot: a later operator flip back (the
 # REVERT rule) is never re-applied because the stamp is already present.
-EXEC_STYLE_VERSION = "2026-10-auction-v1"
+#
+# 2026-12-auction-revert-v1 (decided 2026-12-29, deployed 2026-12-30
+# pre-open): AUCTION1 closed on the frozen
+# rule's REVERT outcome (research repo
+# results/v7/execution/AUCTION1_REPORT.md): Alpaca's paper venue does not
+# simulate the opening auction — the opg orders were accepted and then
+# expired with 1.3% / 1.3% / 10.6% of the planned notional filled on the
+# three measurement days (rule: REVERT below 70% on two of three). Every
+# slot still on exec_style="auction" goes back to "marketable_limit" (its
+# 10 bp buffer untouched); the 09:06 ET stage then finds no auction slot
+# and does nothing. One-shot as before: once stamped, a later deliberate
+# operator change is never undone by this migration.
+EXEC_STYLE_VERSION = "2026-12-auction-revert-v1"
 
 
 def _shadow_slot_templates() -> list[dict]:
@@ -612,26 +624,26 @@ def _migrate_cutloss_calibration(config: dict) -> dict:
 
 
 def _migrate_exec_style(config: dict) -> dict:
-    """One-time migration moving the enabled combo_v2_process slot to the
-    opening-auction execution style (see EXEC_STYLE_VERSION). The volume's
-    model_config.json survives deploys, so a code default alone would
-    never reach the live slot; the spec manifest pins the result so a
-    silent divergence turns /ready red. Never raises."""
+    """One-time migration taking every slot OFF the opening-auction
+    execution style, back to marketable-limit (the AUCTION1 REVERT — see
+    EXEC_STYLE_VERSION; the 2026-10 version of this function moved the
+    enabled combo_v2_process slot onto it). The volume's model_config.json
+    survives deploys, so a code default alone would never reach the live
+    slot; the spec manifest pins the result so a silent divergence turns
+    /ready red. Slots on any other style are left exactly as they are.
+    Never raises."""
     if config.get("exec_style_migration") == EXEC_STYLE_VERSION:
         return config
     try:
         changed = False
         for slot in config.get("slots", []):
-            if (slot.get("model") == "combo_v2_process" and slot.get("enabled")
-                    and str(slot.get("exec_style") or "market") != "auction"):
-                prev = slot.get("exec_style") or "market"
-                slot["exec_style"] = "auction"
-                slot.setdefault("exec_auction_buffer_bps", 100.0)
+            if str(slot.get("exec_style") or "market") == "auction":
+                slot["exec_style"] = "marketable_limit"
                 slot.setdefault("exec_limit_buffer_bps", 10.0)
                 print(f"[CONFIG MIGRATE] slot {slot.get('slot_id')} "
-                      f"(combo_v2_process): exec_style {prev!r} -> 'auction' "
-                      f"(AUCTION1 measurement; {EXEC_STYLE_VERSION}; see "
-                      f"OPS_LOG.md)", flush=True)
+                      f"({slot.get('model')}): exec_style 'auction' -> "
+                      f"'marketable_limit' (AUCTION1 REVERT; "
+                      f"{EXEC_STYLE_VERSION}; see OPS_LOG.md)", flush=True)
                 changed = True
         config["exec_style_migration"] = EXEC_STYLE_VERSION
         save_model_config(config)

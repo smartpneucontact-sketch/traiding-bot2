@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import os
 import threading
+import time
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
@@ -71,7 +72,64 @@ SCANNER_OWNED_KEYS = (
     "cutloss_daily_min_dd_date",
     "cutloss_daily_min_dd_ts",
     "cutloss_near_miss_warned_date",
+    # 2026-12-29. cutloss_anchor_check: the session baseline check's
+    # record ({date, status, anchor, last_equity, gap, frozen: {symbol:
+    # value}, added, ...}) — which positions the broker will not trade
+    # today and what was added to last_equity because of them.
+    # cutloss_tier_session: {date, level, passes, done, last_pass_ts, ...}
+    # — the one-scaling-per-tier-crossing record. A pipeline save that
+    # dropped it mid-rebalance would let the same tier sell a second time
+    # (the 2026-10-30 over-sale).
+    "cutloss_anchor_check",
+    "cutloss_tier_session",
 )
+
+# ── "This slot's rebalance is trading" marker (2026-12-30) ──────────────
+# The validated stop grid rebalances FIRST and checks the tiers AFTER,
+# against the post-rebalance book. Live, the 60s scanner kept ticking
+# while a rebalance traded: a Tier 1/2 pass in that window sized its sale
+# against the morning (pre-rebalance) anchor on a book the rebalance was
+# still resizing — under-cut, over-cut, or a cut the rebalance's own
+# bookkeeping then erased (review 2026-12-30, four reproduced outcomes).
+# The runner sets this marker just before a non-dry rebalance starts
+# trading and clears it after the post-rebalance anchor refresh and gate
+# bookkeeping; while it is set the scanner holds Tier 1 and Tier 2 (never
+# Tier 3 — a full liquidation is right on any book). The tier then acts at
+# the first tick after the rebalance, against the new anchor.
+# In-process on purpose: scanner and pipeline share the dashboard process,
+# and a marker that dies with the process can never be left behind by a
+# crash. A marker older than REBALANCE_HOLD_MAX_S is ignored.
+REBALANCE_HOLD_MAX_S = 900.0
+_rebalance_trading: dict[str, float] = {}
+_rebalance_trading_lock = threading.Lock()
+
+
+def set_rebalance_trading(name: str, on: bool) -> None:
+    """Mark (or clear) that slot `name`'s rebalance is trading. Never raises."""
+    try:
+        with _rebalance_trading_lock:
+            if on:
+                _rebalance_trading[str(name)] = time.monotonic()
+            else:
+                _rebalance_trading.pop(str(name), None)
+    except Exception:
+        pass
+
+
+def rebalance_trading(name: str) -> bool:
+    """True while slot `name`'s rebalance is trading (marker set and
+    younger than REBALANCE_HOLD_MAX_S). Never raises."""
+    try:
+        with _rebalance_trading_lock:
+            since = _rebalance_trading.get(str(name))
+            if since is None:
+                return False
+            if time.monotonic() - since > REBALANCE_HOLD_MAX_S:
+                _rebalance_trading.pop(str(name), None)
+                return False
+            return True
+    except Exception:
+        return False
 
 
 def load_state(mc: "ModelConfig") -> dict:

@@ -76,7 +76,7 @@ def make_positions(mvs: dict[str, float]) -> list[dict]:
 
 def _wire_soft_scale(monkeypatch, *, events, orders, journal,
                      snapshots=None, snapshot_raises=False,
-                     fill_price="99.5"):
+                     fill_price="99.5", open_orders=None):
     """Mock the network surface of _soft_scale_portfolio / _liquidate_all,
     recording every call into `events` to assert ordering."""
 
@@ -85,6 +85,11 @@ def _wire_soft_scale(monkeypatch, *, events, orders, journal,
             events.append(("order", data["symbol"]))
             orders.append(dict(data))
             return {"id": f"oid_{data['symbol']}", "status": "accepted"}
+        if method == "GET" and path.startswith("v2/orders?status=open"):
+            # 2026-12-29: the tier scaler lists working orders before it
+            # sells (in-flight netting). Nothing is working in these tests
+            # unless a test passes its own list.
+            return list(open_orders or [])
         if method == "DELETE" and path.startswith("v2/positions/"):
             sym = path.rsplit("/", 1)[1]
             events.append(("order", sym))

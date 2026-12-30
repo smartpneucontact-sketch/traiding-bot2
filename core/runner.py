@@ -59,6 +59,7 @@ from core.portfolio import (
 from core.run_report import RunReport
 from core.state import (
     load_state, merge_scanner_state, save_state, should_rebalance, state_lock,
+    set_rebalance_trading,
 )
 from core.universe import EXCLUDED_SYMBOLS, get_tradeable_symbols
 
@@ -1021,6 +1022,15 @@ def run_single_model(
         if not dry_run:
             with state_lock:
                 fresh = load_state(mc)
+                # Hold the scanner's Tier 1/2 from here until the
+                # post-rebalance anchor and gate bookkeeping are written
+                # (core.state.set_rebalance_trading, 2026-12-30): the
+                # validated order is rebalance first, tier check after,
+                # against the post-rebalance book. Set UNDER the scanner's
+                # lock, so a tick already in progress has finished and
+                # every later one sees the marker. Cleared below on every
+                # path, including the stop-tripped skip.
+                set_rebalance_trading(mc.name, True)
             fresh_cooldown = fresh.get("reentry_cooldown_until")
             if (fresh.get("portfolio_stop_tripped_date") == today_iso
                     or (fresh_cooldown and today_iso <= str(fresh_cooldown)
@@ -1034,11 +1044,16 @@ def run_single_model(
             report.add_warning("Rebalance skipped: portfolio stop tripped mid-run")
             result = {"dry_run": False, "skipped_portfolio_stop": True}
         else:
-            result = rebalance_portfolio(
-                target_symbols, rankings, mc, journal, logger, report,
-                dry_run=dry_run, target_weights=target_weights,
-                run_id=auction_run_id,
-            )
+            try:
+                result = rebalance_portfolio(
+                    target_symbols, rankings, mc, journal, logger, report,
+                    dry_run=dry_run, target_weights=target_weights,
+                    run_id=auction_run_id,
+                )
+            except BaseException:
+                if not dry_run:
+                    set_rebalance_trading(mc.name, False)
+                raise
             if (isinstance(result, dict) and auction_run_id
                     and not result.get("aborted_open_orders")):
                 # Never merge onto a completion that traded nothing: the
@@ -1139,6 +1154,11 @@ def run_single_model(
                         leverage=getattr(mc, "target_leverage", 1.0))
             except Exception as e:
                 logger.warning(f"  gate-state write failed (non-fatal): {e}")
+        # The post-rebalance anchor and gate bookkeeping are on disk: the
+        # scanner's Tier 1/2 may act again, against the new book. (Only a
+        # live run sets the marker; a dry run never touches it.)
+        if not dry_run:
+            set_rebalance_trading(mc.name, False)
         # Forward-test clock: the first FUNDED rebalance starts the
         # pre-registered paper test, binding it to the exact protocol
         # bytes committed beforehand (any later edit → hash mismatch →
@@ -1175,6 +1195,12 @@ def run_single_model(
                     report.set("tracking", snap)
             except Exception as e:
                 logger.warning(f"  tracking snapshot failed (non-fatal): {e}")
+    # Not-rebalanced exits (market closed, stop tripped, aborted on live
+    # orders) never reach the clear above. An exception anywhere in between
+    # is covered by the callers' `finally` (run_pipeline,
+    # _run_plan_only_slots).
+    if not dry_run:
+        set_rebalance_trading(mc.name, False)
     _stamp_last_run(state, stage, dry_run)
     state["run_count"] = state.get("run_count", 0) + 1
     history_entry: dict = {
@@ -1776,6 +1802,10 @@ def _run_plan_only_slots(models: list, logger, *, dry_run: bool, force: bool,
                     save_state(d, mc)
             except Exception:
                 pass
+        finally:
+            # However the slot's run ended, its "rebalance is trading"
+            # marker never outlives it (see run_pipeline).
+            set_rebalance_trading(mc.name, False)
     return ran
 
 
@@ -1967,6 +1997,14 @@ def run_pipeline(dry_run: bool = False, force: bool = False,
         except Exception as e:
             logger.error(f"Model {mc.name} FAILED: {e}\n{traceback.format_exc()}")
             failures[mc.name] = str(e).splitlines()[0][:200] if str(e) else type(e).__name__
+        finally:
+            # However the slot's run ended — including an exception between
+            # the rebalance and its bookkeeping — its "rebalance is
+            # trading" marker never outlives it: the scanner's Tier 1/2
+            # must not stay held until the marker's own expiry (review
+            # 2026-12-30). A dry run never set it and leaves it alone.
+            if not dry_run:
+                set_rebalance_trading(mc.name, False)
 
     logger.info("\nAll models complete.")
     if failures:

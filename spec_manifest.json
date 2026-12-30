@@ -8,9 +8,10 @@
     "that silent divergence between intention and runtime becomes loud.",
     "History that motivated it: tier scale base, slot target_leverage,",
     "exec_* passthrough, missing protocol COPY, MIN_STOCKS_REQUIRED=500.",
-    "2026-10-15: combo_v2_process pinned to exec_style \"auction\" (AUCTION1 measurement, migration 2026-10-auction-v1); the primary and exp slots stay on marketable_limit as same-day controls."
+    "2026-10-15: combo_v2_process pinned to exec_style \"auction\" (AUCTION1 measurement, migration 2026-10-auction-v1); the primary and exp slots stay on marketable_limit as same-day controls.",
+    "2026-12-29: AUCTION1 closed with REVERT (the paper venue does not simulate the opening auction: 1.3% / 1.3% / 10.6% of the planned notional filled). combo_v2_process is pinned back to exec_style \"marketable_limit\" (migration 2026-12-auction-revert-v1); no slot uses \"auction\"."
   ],
-  "frozen": "2026-10-15",
+  "frozen": "2026-12-29",
   "slots": {
     "combo_v2": {
       "enabled": true,
@@ -35,9 +36,8 @@
     "combo_v2_process": {
       "enabled": true,
       "target_leverage": 2.0,
-      "exec_style": "auction",
+      "exec_style": "marketable_limit",
       "exec_limit_buffer_bps": 10.0,
-      "exec_auction_buffer_bps": 100.0,
       "gated": false,
       "enable_cutloss": true,
       "cutloss_portfolio_stop": -4.0,

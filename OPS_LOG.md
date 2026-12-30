@@ -594,3 +594,404 @@ The regression critic confirmed the normal path (no open orders at the
 venue) trades exactly as before the round-9 changes. Review loop closed for
 now: rounds 9-10 produced no unrefuted defect that can occur without a
 compound failure. Tests: 407.
+
+## 2026-12-30 (pre-open) — AUCTION1 REVERT applied; stop-loss baseline corrected (frozen TECH); one scaling per tier crossing
+
+Three changes, one deploy, before the 2026-12-30 open. No protocol is
+amended. Evidence for every number below: research repo
+results/v7/execution/AUCTION1_REPORT.md + auction1_evidence/, and the
+read-only probes of 2026-12-29/30 (account, position and order payloads
+of all three paper accounts; scanner logs since 2026-10-28).
+
+**1. AUCTION1 closed: REVERT (config migration 2026-12-auction-revert-v1).**
+The frozen rule reverts the auction slot when the auction fill rate is
+below 70% on two of three measurement days. Measured: 1.3% (Oct 28), 1.3%
+(Nov 27), 10.6% (Dec 28) of the planned notional. Alpaca's paper venue
+accepts opening-auction (opg) orders and lets them expire: it does not
+simulate the auction, so this measurement can never succeed on paper. The
+09:35 completion traded the remainder at marketable-limit on each day, so
+no rebalance was lost. `combo_v2_process` goes back to
+exec_style="marketable_limit" (buffer 10 bp, unchanged); spec_manifest
+pins it; no slot uses "auction"; the 09:06 ET stage stays scheduled and
+does nothing. The auction code stays in the tree, dark.
+
+**2. The session baseline of the stop-loss was wrong for 17 sessions
+(2026-12-04 → 2026-12-29).** TECH was taken out by a cash merger at $73
+(effective 2026-12-02). Paper never booked it: the position sits in all
+three accounts at $72.99 with the asset inactive (orders are refused,
+HTTP 422). From the 2026-12-03 close Alpaca's `last_equity` and its daily
+equity history LEAVE THAT POSITION OUT, while the live `equity` still
+counts it ($8,774 primary / $11,915 X / $19,292 process). The scanner
+measures the session drawdown as equity / last_equity − 1, so every
+session started about +12-15% / +14-17% / +22-30% "up" and Tier 1 (−8%)
+needed a true one-day loss of about −20% / −21% / −28%. No tier level was
+truly crossed in the window: the worst session was 2026-12-10, true low
+−5.4% / −5.3% / −7.0% (primary / X / process; Alpaca 5-minute equity
+against the corrected previous close; lows at the close) — a near miss on
+the process slot that the scanner could not see. Checked intraday: Dec 4,
+7, 8, 10, 11, 22, 23; every other session closed better than −2.4%. So no
+stop was missed, but for 17 sessions the tiers protected nothing, and
+/ready stayed green throughout.
+
+Fix (core/risk.py `_resolve_session_anchor`): at the session's first
+tick the scanner compares the broker's own numbers,
+`gap = (equity − last_equity) − Σ unrealized_intraday_pl`. A material
+gap (> max(0.5% of last_equity, $50)) is accepted ONLY when it is
+explained, within 25%, by held positions whose price has not moved and
+whose asset the broker itself reports as not tradable (asset endpoint),
+or by such positions having disappeared since the last session (the
+corporate action finally booked). The baseline is then last_equity + that
+value — never more than the gap the two books show (+ tolerance). What
+the frozen value does not account for is kept as `residual`. A gap that
+is more than 25% away from everything verified adds NOTHING and is
+flagged whole. A check that is not settled (an asset lookup failed, the
+lookup budget of 8 a tick ran out, or nothing explains the gap — the two
+broker reads are a moment apart) is repeated on the next ticks, five
+looks at most, each asking only about names not yet confirmed tradable.
+Across those looks a name the broker confirmed as not tradable stays
+confirmed without being asked again, the correction never shrinks (unless
+the broker now says a name it had not answered for does trade), a look
+that errors leaves the earlier one standing, and a name is taken out of
+the day-start book once. The looks stop as soon as the account's holdings
+change (an order filled): from then on `equity` carries realized intraday
+P&L that the positions no longer show, so the two books cannot be
+compared any more that day, and the record is closed as it stands. One
+exception: when the earlier looks verified nothing only because the
+broker could not be asked (asset lookups failed) and `last_equity` is
+still the number those looks saw, ONE more look is taken across the
+trade, measured against the gap the first look saw before the trade; it
+is the last look unless it settles the check, and because no second look
+can confirm it, it takes a correction only of four tolerances (2% of
+last_equity) or more. A stored record with a
+field of the wrong type (a damaged state file) is sanitised where the
+scanner reads it and can no longer abort a tick. A gap
+that stays unexplained is logged and shown on /ready: ERROR and a /ready
+problem when the unaccounted part — the whole gap when nothing was added
+— is ≥ 2% of last_equity, a warning below; "not checked" states are
+warned about too. Verified non-tradable positions — and names verified at
+an earlier session that are still stuck — are left out of the tier book,
+of every sell loop (tiers, Tier-3 liquidation and its retry, per-position
+stops) and of the daily gate pass. The dashboard's day P&L uses the same
+corrected baseline.
+
+Dry check against the live accounts (2026-12-30 02:16 ET, read-only: the
+final function run inside the deployed container on the real payloads,
+nothing written): baselines $58,500.08 → $67,274.17 (primary),
+$71,824.00 → $83,738.99 (X), $70,672.83 → $89,964.42 (process), TECH
+verified and in the baseline at the first look in all three. Overnight
+the broker's own books
+differ by a further $556 / $383 / $1,113 (0.5-1.6% of last_equity)
+because position-level previous closes roll before the account-level one;
+at the open both refer to the same close.
+
+Replay before the deploy (2026-12-30 03:10 ET). The three slots' stored
+state files and their real account, position, open-order and asset
+payloads (captured read-only, GET requests only) were run locally through
+the complete scanner tick — the new code and the deployed code side by
+side — with last_equity set to what the broker reports once it has
+rolled to the 12-29 close (that close less TECH, as on every session
+since 12-04). First tick, new code: one asset lookup (TECH), baselines
+$67,830.21 / $84,122.30 / $91,077.24, each equal to the true 12-29 close
+to the cent, no order. A true −10% session: the deployed code reads +3.4%
+/ +4.9% / +14.2% and does nothing; the new code reads −10.0%, places 51 /
+55 / 71 sells (none for TECH), places nothing more while they work, and
+the tradable book lands on 60.0% of the day book. A true −20% session:
+the deployed code reads −8.1% / −6.8% / +1.5% (a Tier 1 on the primary,
+nothing on the other two); the new code trips Tier 3 and liquidates every
+tradable position. Asset endpoint down at the first tick: flagged,
+retried, corrected at the second. In all three accounts TECH is the only
+position whose asset the broker reports as not tradable.
+
+**3. One scaling per tier crossing (the 2026-10-30 over-sale).** That
+morning the accounts opened 8-9% down and Tier 1 fired at 09:30. The
+market sells took 77-173 s to fill (max 242 s); each 60 s tick recomputed
+the excess from positions that had not shrunk yet and sold it again (3
+passes on the primary, 2 on the others). On the two gated slots the 09:35
+gate pass then REPLACED the day anchor with the already-cut book, and the
+next tick cut another 40%. Sold: $129,224 / $136,325 / $132,290, where
+the validated rule (to 60% of the morning book) sells $54,705 / $71,033 /
+$69,397. The bookkeeping multipliers were compounded on every pass as
+well.
+
+Fix (core/risk.py `_soft_scale_portfolio`, core/gate_update.py,
+core/state.py, core/runner.py):
+- sell orders still working at the venue are netted out of each position
+  before the excess is computed; the open-order list is read first and
+  the positions are read again after it, so a sell that fills between
+  two reads is never counted as "unsold and not working";
+- a tier level acts once per session (state["cutloss_tier_session"]) — a
+  further pass only tops up a shortfall above 2% of the day-start book,
+  three passes at most; the level closes when the book is at target and
+  nothing material is still in flight (seen by a tick that could read the
+  venue), or five minutes after its own pass (a market sell unfilled by
+  then sits on a halted name);
+- when the order list cannot be read within 300 s of a pass, a further
+  pass at the same level is skipped; a pass that must go out blind (a
+  deeper level's first pass, or any pass after that window) is capped so
+  that all tier sells of the day never exceed, in dollars, what the
+  level's rule sells from the morning book (the cap follows the anchor
+  when the gate pass rescales it); a first pass is never held back;
+- the gate multipliers are written once per crossing;
+- the daily gate pass stands down while more than $50 of sells are
+  working, and when the order list is unreadable within 300 s of a tier
+  pass; on a day a tier sold it sizes its scale on positions read again
+  after the order check; after a gate scale the morning anchor is
+  RESCALED by the executed factor instead of being replaced;
+- rebalance days: the validated order is rebalance first, tier check
+  after, on the post-rebalance book. The runner now marks "this slot's
+  rebalance is trading" (in-process, set under the scanner's lock,
+  expires after 15 min, cleared in a `finally`, never touched by a dry
+  run) and the scanner HOLDS Tier 1 and Tier 2 for that window — never
+  Tier 3. After the rebalance the day anchor is the achieved book, the
+  tier record is cleared, and the tiers apply at the next tick.
+
+Replay of 2026-10-30 in the tests (pinned clock, simulated venue that
+fills late): the code that was live that day sells 120% of the book in
+three passes; the new code sells 40.0% once, and the 09:35 gate pass
+stands down.
+
+**4. Found on the way (live since 2026-12-08): the frozen position inside
+the rebalance bookkeeping.** The post-rebalance reconciliation counts
+every position, so with TECH on top of the tradable book the gate
+bookkeeping recorded 103.4% of design "achieved" on the primary (Dec 8)
+and 104.5% on X (Dec 9), and wrote that as the applied multiplier (1.0094
+/ 0.9115). The next morning's gate pass therefore saw a book above its
+target and sold $5,021 (primary, Dec 9) and $7,558 (X, Dec 10).
+`set_gate_state_at_rebalance` now takes the verified non-tradable value
+out of the achieved gross, and takes the refused TECH exit out of the
+rejected list and of the order total the fill rate is measured against
+(it is not "the broker could not fund the book"). Replayed on the two
+stored records: without TECH the tradable books read 95.4% / 94.7% of
+design at the moment of the reconciliation, with 11 / 12 orders still
+unconfirmed (fill rate 0.79 as stored; 0.86 / 0.87 without TECH's own
+exit). By the existing rule a book more than 3% short with a fill rate
+below 97% is written as the applied multiplier AND as the sticky floor
+(0.9315 / 0.9541 primary, 0.8261 / 0.9468 X); applied and floor carry the
+same factor, so both next-morning passes would have HELD instead of
+selling. Effective from the next rebalance (≈ Jan 6 / Jan 7); the
+multipliers on disk are not rewritten. Not changed: the reconciliation
+still runs while orders are unconfirmed (every rebalance since August
+shows a fill rate of 0.49-0.93 at that moment), so a floor of this kind
+can be written from a book that is still filling — an open design
+question, listed below.
+
+**Review.** Four independent review rounds and a narrow confirmation of
+the last delta before the deploy, each asked to break the change with
+reproductions rather than to read it.
+Round 1 (first version) reproduced ten scenarios — read skew between the
+account and position reads, fills landing between the positions read and
+the order list, a sell stuck on a halted name, an unreadable order list
+at a Tier 2 crossing, a tier pass while the slot's rebalance trades (book
+left at 81% / 36.7% of the post-rebalance book where the rule says 60%,
+Tier 2 at 18% instead of 30%, a cut bought back by the next morning's
+gate pass), a partly verified gap never looked at again, and item 4.
+Every one has a test in tests/test_dec29_fixes.py section 4; with the
+fixes the same scripts land on the rule (60.0% / 30.0%).
+Round 2 (fixed version): no blocker, one serious defect. A re-check of an
+unsettled baseline could take back what the first look had verified:
+after a tier pass between two looks the realized loss shrinks the gap, so
+the baseline fell back by $8,774 (13%), the frozen set emptied, Tier 2 at
+a true −15.2% placed no order and Tier 3 at −20.2% never tripped; the
+same happened when the asset endpoint failed after the first tick, and a
+name could be subtracted twice from the day-start book (Tier 1 would then
+over-sell 4.4%). Fixed as described in 2; on the fixed code the same
+scripts give a baseline off by $0.00, 21 orders at Tier 2 and a Tier 3
+trip. Also from round 2: the unaccounted part is the whole gap when
+nothing was added (a 7.8% gap had been reported as 1.8%); a tier day
+without a frozen name no longer raises a false BASELINE UNVERIFIED; the
+blind cap had gone to zero after a gate scale-down; the fill rate in item
+4; the marker clears. Its other measurements, re-run on the final code:
+against the deployed code, 300 random quiet sessions and 300 gaps through
+Tier 3 trade and write state identically (0 differences); on Tier-1 days
+with fills inside the minute the totals sold differ by at most 0.2% of
+the morning book (the deployed code re-sold every small drift above
+target each minute; the new code tops up only a shortfall above 2%); 200
+random gate passes without a frozen name are identical; a 20,000-account
+fuzz of the baseline check never raised and never added more than the
+two books show; 3,000 random tier sessions show no over-sale when the
+venue is readable.
+Round 3 (the round-2 fixes): no blocker, one should-fix. The rule "stop
+looking once the holdings change" also closed a check that had verified
+NOTHING yet: on the first session of a newly frozen name, an
+asset-endpoint failure at 09:30 followed by any fill (the 09:35 gate
+pass, a tier sale) left the uncorrected last_equity for the whole
+session — flagged ERROR and on /ready, but with the tiers 13% late.
+Fixed with the one look across the trade described in 2. On the
+reviewer's reproduction the baseline is exact ($67,274.09) and Tier 1
+fires at a true −10%; with the endpoint down on a true −20.5% open,
+Tier 1 fires on the uncorrected baseline (it reads −8.6%), the look
+after its fills restores the baseline and the session trips Tier 3. On
+12,000 random sessions (the reviewer's sequence fuzz: failed reads,
+failed lookups, outside trades, tier passes) the final code is never
+further from the true previous close than the code it replaces and
+closer in 236, with no baseline above the true one, no false tier
+trigger and no exception. Also from round 3: a stored baseline record
+with a field of the wrong type raised inside the tick, every tick, i.e.
+no stops for that slot (23 raising cases in the reviewer's script, 0
+now).
+Round 4 (the round-3 fix): no blocker; the reviewer could not make
+today's books — TECH only, left OUT of last_equity — end above the true
+baseline. One note was taken at once. The look across a trade could put
+the baseline too HIGH in one narrow shape: a small non-tradable name
+that the broker DOES count in last_equity, a read skew of about its size
+at the first look, a failed lookup on that look and a trade before the
+next (a $900 name with a $700 skew raised the baseline 1.5% and fired
+Tier 1 at a true −6.8%). That look now takes only corrections of four
+tolerances or more. On the reviewer's fuzz with counted names of $600 -
+$1,150 (all below that floor) the new path adds no case any more: 131
+sessions with a tick above the truth and 27 early triggers in 4,000
+engineered sequences, identical to the code before the round-3 fix
+(they are the first-look exposure listed below). The price: in 45 of
+the 12,000 random sessions (all with a small frozen name found only
+across a trade) the baseline ends 1.5% low and flagged instead of
+exact. Also taken: an integer too large for a float in a stored record
+is read as missing instead of raising.
+Confirmation of that last delta (round 5): the reproduction ends on the
+true baseline with no order; tick by tick over 16,000 sequences the
+delta changes 53, every one at the across-trade tick and every one a
+small name no longer added; an ordinary look cannot reach the floor
+(180,000 direct calls identical); nothing in it raises; the "booked"
+branch behaves like the "explained" one (at most 2% low, never early).
+It also measured where the floor stops: a counted non-tradable name
+worth 2% of last_equity or more is still added by the across-trade look
+when the first look's skew was 1.5% of last_equity or more — the
+mistake an ordinary first look makes with the same skew (listed below).
+Mutation runs: 86 mutants of the whole change (16 survived in round 2;
+the tests they pointed at are added) and 54 mutants of the round-2 to
+round-4 logic, all killed. The eleven round-2 scripts give byte-identical
+output on the code before and after the round-3 fix.
+Full suite: 564 passed on Python 3.13; on Python 3.11 with the
+container's exact library versions one test that this change does not
+touch fails, on the deployed code too (see the last known limit).
+
+Known and deliberately left alone:
+- The rebalance still plans an exit for a non-tradable position and gets
+  one refusal per rebalance (the existing blocked-names mechanism has
+  "live order" semantics and would raise misleading /ready warnings).
+- The correction is capped at what the broker's two books show. When the
+  gap falls short of the frozen value (a sale earlier the same day, or
+  the two reads a moment apart) the baseline is low by that shortfall
+  minus the tolerance: the stop then triggers that much late, never
+  early. Above 2% of last_equity it is raised on /ready.
+- The 25% rule is strict: a gap further than that from the verified value
+  adds nothing (flagged). A frozen name that the broker still flags as
+  marginable and that was not verified at an earlier session is asked
+  about only when its value fits the gap within the tolerance; if the two
+  reads stay further apart than that for all five looks it is not found
+  that day (flagged ERROR, /ready problem). TECH is flagged non-marginable
+  and, from the second session, is a known name.
+- The check runs at the session's first ticks only. Once it is closed
+  (settled, five looks, or holdings changed) nothing re-checks the
+  baseline that day, also not after a container restart. The session's
+  FIRST tick must therefore be made by this code: deployed before the
+  open; a session that the previous code had already opened would keep
+  its uncorrected baseline until the next day.
+- The one look across a trade trusts the gap of the first look. If that
+  look's two broker reads were a moment apart, the correction inherits
+  the difference (in the fuzz: 20 of the 232 sessions it settled end up
+  to 0.9% low, not flagged).
+  It never adds more than the value of positions the broker itself
+  confirms as not tradable, and nothing below four tolerances: a small
+  frozen name found only across a trade leaves the baseline low by its
+  value (under 2%) for that session, flagged; it is corrected at the
+  next session's first look.
+- A first look takes a correction on a single measurement. A non-tradable
+  name that the broker DOES count in last_equity, together with a read
+  skew of about its size between the account read and the positions read
+  of that same look, is added although nothing is missing: the baseline
+  is then high by the name's value and a tier can fire that much early
+  (the reviewer's case: a $900 name, 1.5% of equity, with a $700 skew —
+  Tier 1 at a true −6.8%). Bounded by the name's value; needs a skew
+  above the tolerance. In today's accounts TECH is the only non-tradable
+  name, it is left out of last_equity, and the same mistake would need a
+  skew of $6,581 or more. The look across a trade shares this exposure
+  for a counted name worth 2% of last_equity or more (it then needs a
+  first-look skew of at least 1.5% of last_equity, a failed lookup on
+  that look and a trade before the next); below 2% its floor closes it.
+  Fix proposed by the review, not made here: a name not known from an
+  earlier session is added only when two looks agree.
+- When a frozen name is first verified after a gate pass has already
+  rescaled the day anchor, the day-start book ends short by (1 − factor)
+  × its value ($439, 0.4% of the book, in the reproduction with a 5%
+  trim): the tiers then leave that much less in the book.
+- If no scanner tick completes before the 09:35 run (a gate pass or a
+  rebalance) creates the day-book anchor, a frozen name not yet verified
+  that day is inside that anchor and the first look does not take it
+  out: Tier 1 then leaves 60% of the name's value more in the book than
+  the rule ($5,264 on the primary). Needs five minutes without a
+  completed tick. Fix proposed by the review, not made here: on a
+  new-session look, subtract the frozen values from an anchor that
+  already carries the day's date.
+- The count of the day's tier sells is rescaled with the anchor by the
+  gate's factor. That is exact when those sells had filled before the
+  gate scaled. If the gate scaled while tier sells were still working —
+  possible only when its own order-list read fails more than 300 s after
+  the tier pass — and a deeper level then goes out blind, the cap is too
+  loose by (1 − factor) × the unfilled part.
+- At most 8 asset lookups a tick: with nine or more previously frozen
+  names, the ones not asked about stay frozen for that look.
+- A tier pass that goes out blind (order list unreadable) while an earlier
+  level's sells are still unfilled is capped in day-start dollars, not in
+  shares: after a further fall it can leave the book below the level's
+  target (worst simulated: 23% of the day-start book instead of 30%). It
+  never sells more dollars than the rule sells from the morning book, and
+  the venue refuses a sell for shares already committed to an open order.
+- A rebalance after a Tier 1 rebuilds the book to design and the tier
+  then cuts it again if the session is still below the level (the
+  validated order). The gate pass has no such hold, and a tier pass does
+  not net the gate pass's working BUY orders.
+- The rebalance hold is in-process: a rebalance started from a separate
+  process (a manual run in a shell) is not seen by the scanner.
+- The process slot's 2026-12-28 rebalance (its last auction day) left the
+  tradable book at $187,381 against a $178,572 target (104.9%, about
+  2.10x) on top of TECH; nothing trades it back before the next
+  rebalance (≈ Jan 26). Not touched here.
+- Alpaca's daily equity history carries the same omission, so
+  core/tracking.py — the series the pre-registered kill criteria (K1,
+  XK1, PK1) and the dashboard's performance views are scored on — has
+  read $8,774 / $11,915 / $19,292 low since the 2026-12-03 close. As
+  scored at the 2026-12-28 close: max drawdown from the forward-test peak
+  −43.2% / −43.8% / −49.9% (bars −45 / −40 / −45, i.e. XK1 and PK1 read
+  as breached). With the position restored: −33.8% / −33.6% / −35.9%;
+  cumulative since forward-test start −12.8% / −16.3% / −0.6% instead of
+  −24.2% / −28.2% / −21.9% (at the 2026-12-29 close: −12.0% / −15.7% /
+  +0.8%). NOT changed in this deploy: it alters what the pre-registered
+  scorer reads and is the owner's decision. No KILL is recorded here on
+  the strength of the uncorrected series. (Alpaca stamps each daily close
+  with the NEXT day's UTC date; month tables must shift the labels back
+  by one session.)
+- Open design questions, not touched: the sticky floor written from a
+  reconciliation that runs while orders are still unconfirmed (item 4);
+  no per-name weight cap, no floor on the volatility the sleeves divide
+  by, and no filter for announced cash deals: TECH (average cost $72.83
+  - $72.86, cashed out at $73) was the LARGEST weight in all three books
+  at the November rebalances — 12.7% of the process slot's weights (5.4
+  times the next name), 7.1% of X's, 4.7% of the primary's — because a
+  stock pinned at an offer price has almost no volatility and the
+  dual-momentum and adaptive sleeves weight by 1/volatility
+  (core/combo_strategy.py). The position had no upside and carried the
+  whole deal-break risk.
+- Alpaca paper can simulate neither the opening auction nor corporate
+  actions. Both limits are now measured facts of this test bed.
+- Environment. Until this deploy every library requirement was a floor
+  (`>=`), so each image rebuild installed whatever was newest, and this
+  is the first rebuild since 2026-10-15. requirements.txt is now pinned
+  to the 54 exact versions the container has been running (read from it
+  with `pip freeze`: Python 3.11.17, numpy 2.4.6, pandas 3.0.6, scipy
+  1.17.1, yfinance 1.7.0, ...; a dry-run resolve for linux x86_64 /
+  Python 3.11.17 installs exactly that set), so this rebuild reproduces
+  the running environment instead of upgrading it together with the risk
+  layer. Local tests run on Python 3.13 with numpy 2.1.3 / pandas 2.2.3.
+  On Python 3.11 with the container's versions the suite passes except
+  test_primary_bundle_weights_byte_identical (29 weights differ from the
+  golden file in the last bit; identical failure on the deployed code) —
+  pre-existing and unrelated, but "byte identical" holds per library
+  build only. core/combo_strategy.py calls `pct_change()` with pandas'
+  default fill, which pads gaps on pandas 2.x and does not on 3.x: it
+  only touches the volatility estimate of names with missing bars, but
+  research (2.x) and the container (3.x) are not on the same rule. Not
+  changed here.
+
+Calendar: AUCTION1 items resolved; added the process slot's first live
+annual re-selection (process_spec_v2: cutoff 2026-12-31), which was not
+tracked anywhere.
