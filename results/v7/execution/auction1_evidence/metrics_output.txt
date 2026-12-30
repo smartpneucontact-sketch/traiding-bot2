@@ -1,0 +1,175 @@
+AUCTION1 metrics — cost in bp/side, notional-weighted, + = cost
+'journal' = the row's own reference open; 'official' = official daily open
+
+======================================================================================
+METRIC 1 and 3 — vs-open cost from journal rows
+2026-10-28
+  leg                               side   fills  notional $  journal bp  official bp
+  process auction rows              buy        2         600       +44.2        +33.3
+  process auction rows              sell       2         764      -256.3        +31.8
+  process auction rows              all        4       1,364      -124.0        +32.4
+  process completion rows           buy       45      77,476        +4.8         +5.0
+  process completion rows           sell      14      17,340       -25.7        -11.9
+  process completion rows           all       59      94,816        -0.8         +1.9
+  process combined                  buy       47      78,077        +5.1         +5.2
+  process combined                  sell      16      18,104       -35.4        -10.1
+  process combined                  all       63      96,181        -2.6         +2.3
+  control primary                   buy       38      65,230       +28.5        +26.4
+  control primary                   sell      14      29,734       +85.4       +106.8
+  control primary                   all       52      94,964       +46.3        +51.6
+  control X                         buy       34      67,572       -14.4         -7.6
+  control X                         sell      11      23,184       +69.5        +90.3
+  control X                         all       45      90,756        +7.0        +17.4
+  controls combined                 buy       72     132,802        +6.7         +9.1
+  controls combined                 sell      25      52,918       +78.5        +99.6
+  controls combined                 all       97     185,720       +27.1        +34.9
+
+2026-11-27
+  leg                               side   fills  notional $  journal bp  official bp
+  process auction rows              buy        3       1,467      +190.9        +35.8
+  process auction rows              sell       0           0         n/a          n/a
+  process auction rows              all        3       1,467      +190.9        +35.8
+  process completion rows           buy       63      96,206       -24.1        -24.3
+  process completion rows           sell      15       4,927        +6.6        +69.4
+  process completion rows           all       78     101,133       -22.6        -19.7
+  process combined                  buy       66      97,674       -20.9        -23.4
+  process combined                  sell      15       4,927        +6.6        +69.4
+  process combined                  all       81     102,600       -19.5        -18.9
+
+2026-12-28
+  leg                               side   fills  notional $  journal bp  official bp
+  process auction rows              buy        7      11,494       +85.1        +36.0
+  process auction rows              sell       4       2,362       -20.6        +50.6
+  process auction rows              all       11      13,856       +67.0        +38.5
+  process completion rows           buy       47      70,698       +17.5        +18.3
+  process completion rows           sell      25      25,904       -10.7        +11.0
+  process completion rows           all       72      96,601       +10.0        +16.3
+  process combined                  buy       54      82,191       +27.0        +20.7
+  process combined                  sell      29      28,266       -11.5        +14.3
+  process combined                  all       83     110,457       +17.1        +19.1
+
+======================================================================================
+Descriptive only — control slots' own rebalances (NOT same-day controls)
+2026-11-09 combo_v2
+  leg                               side   fills  notional $  journal bp  official bp
+  marketable-limit rows             buy       40      37,582       +57.3        +62.4
+  marketable-limit rows             sell      11         494        -7.3        -14.5
+  marketable-limit rows             all       51      38,076       +56.4        +61.3
+
+2026-11-10 combo_v2_exp
+  leg                               side   fills  notional $  journal bp  official bp
+  marketable-limit rows             buy       24      35,920       -19.3        -19.6
+  marketable-limit rows             sell       5         112       +19.5        +27.1
+  marketable-limit rows             all       29      36,032       -19.2        -19.4
+
+2026-12-08 combo_v2
+  leg                               side   fills  notional $  journal bp  official bp
+  marketable-limit rows             buy       43      76,328        -8.8        +12.1
+  marketable-limit rows             sell      13      10,986        -8.6        -14.9
+  marketable-limit rows             all       56      87,313        -8.8         +8.7
+
+2026-12-09 combo_v2_exp
+  leg                               side   fills  notional $  journal bp  official bp
+  marketable-limit rows             buy       49      95,209       +60.0        +59.3
+  marketable-limit rows             sell      15       7,199      -100.4       -120.1
+  marketable-limit rows             all       64     102,408       +48.8        +46.7
+
+Open-to-fill drift of marketable-limit execution, 9 slot-days, official basis:
+  notional-weighted mean +18.1 bp/side; simple mean +18.3, sd 29.6, min -19.7, max +61.3
+
+======================================================================================
+CROSS-CHECK — the same costs from broker order records (every filled order)
+2026-10-28
+  leg                               side   fills  notional $  journal bp  official bp
+  process auction (opg) orders      buy        2         600         n/a        +33.3
+  process auction (opg) orders      sell       2         764         n/a        +31.8
+  process auction (opg) orders      all        4       1,364         n/a        +32.4
+  process completion orders         buy       51      85,168         n/a        -19.2
+  process completion orders         sell      18      20,785         n/a         -7.7
+  process completion orders         all       69     105,953         n/a        -17.0
+  process combined                  buy       53      85,769         n/a        -18.8
+  process combined                  sell      20      21,549         n/a         -6.3
+  process combined                  all       73     107,318         n/a        -16.3
+  control primary orders            buy       42      81,663         n/a        +29.6
+  control primary orders            sell      14      29,734         n/a       +106.8
+  control primary orders            all       56     111,398         n/a        +50.2
+  control X orders                  buy       44      87,711         n/a         +4.4
+  control X orders                  sell      15      29,535         n/a        +96.0
+  control X orders                  all       59     117,246         n/a        +27.4
+  controls combined                 buy       86     169,374         n/a        +16.5
+  controls combined                 sell      29      59,269         n/a       +101.4
+  controls combined                 all      115     228,643         n/a        +38.5
+
+2026-11-27
+  leg                               side   fills  notional $  journal bp  official bp
+  process auction (opg) orders      buy        3       1,467         n/a        +35.8
+  process auction (opg) orders      sell       0           0         n/a          n/a
+  process auction (opg) orders      all        3       1,467         n/a        +35.8
+  process completion orders         buy       77     124,403         n/a        -33.3
+  process completion orders         sell      18       6,261         n/a        +49.9
+  process completion orders         all       95     130,664         n/a        -29.3
+  process combined                  buy       80     125,870         n/a        -32.5
+  process combined                  sell      18       6,261         n/a        +49.9
+  process combined                  all       98     132,131         n/a        -28.6
+
+2026-12-28
+  leg                               side   fills  notional $  journal bp  official bp
+  process auction (opg) orders      buy        7      11,494         n/a        +36.0
+  process auction (opg) orders      sell       4       2,362         n/a        +50.6
+  process auction (opg) orders      all       11      13,856         n/a        +38.5
+  process completion orders         buy       51      75,572         n/a        +16.2
+  process completion orders         sell      41      53,025         n/a         +5.4
+  process completion orders         all       92     128,597         n/a        +11.8
+  process combined                  buy       58      87,066         n/a        +18.8
+  process combined                  sell      45      55,387         n/a         +7.3
+  process combined                  all      103     142,453         n/a        +14.4
+
+======================================================================================
+METRIC 2 — auction fill rate, anchor-priced (shares x previous official close)
+  2026-10-28  buys  (limit-on-open)    orders  49  submitted $   82,691  filled $     599  fill rate   0.72%   full  0  partial  2  none 47
+  2026-10-28  sells (market-on-open)   orders  16  submitted $   19,488  filled $     753  fill rate   3.86%   full  0  partial  2  none 14
+  2026-10-28  all                      orders  65  submitted $  102,179  filled $   1,352  fill rate   1.32%   full  0  partial  4  none 61
+  2026-10-28  share of executed rebalance notional done in the auction: journal rows 1.42% ($1,364 of $96,181); broker records 1.27% ($1,364 of $107,318)
+  2026-10-28  broker status of opg orders {'expired': 65}; accepted 13:06:34-13:06:37 UTC; expired 13:30:32-13:32:43 UTC
+
+  2026-11-27  buys  (limit-on-open)    orders  73  submitted $  112,537  filled $   1,463  fill rate   1.30%   full  1  partial  2  none 70
+  2026-11-27  sells (market-on-open)   orders  14  submitted $    4,198  filled $       0  fill rate   0.00%   full  0  partial  0  none 14
+  2026-11-27  all                      orders  87  submitted $  116,735  filled $   1,463  fill rate   1.25%   full  1  partial  2  none 84
+  2026-11-27  share of executed rebalance notional done in the auction: journal rows 1.43% ($1,467 of $102,600); broker records 1.11% ($1,467 of $132,131)
+  2026-11-27  broker status of opg orders {'expired': 86, 'filled': 1}; accepted 14:06:28-14:06:31 UTC; expired 14:30:30-14:33:42 UTC
+
+  2026-12-28  buys  (limit-on-open)    orders  48  submitted $   79,162  filled $  11,460  fill rate  14.48%   full  4  partial  3  none 41
+  2026-12-28  sells (market-on-open)   orders  37  submitted $   51,273  filled $   2,371  fill rate   4.62%   full  2  partial  2  none 33
+  2026-12-28  all                      orders  85  submitted $  130,435  filled $  13,831  fill rate  10.60%   full  6  partial  5  none 74
+  2026-12-28  share of executed rebalance notional done in the auction: journal rows 12.54% ($13,856 of $110,457); broker records 9.73% ($13,856 of $142,453)
+  2026-12-28  broker status of opg orders {'filled': 6, 'expired': 79}; accepted 14:06:43-14:06:51 UTC; expired 14:30:34-14:35:16 UTC
+
+======================================================================================
+Every auction (opg) order that received a fill, against the official bar
+  2026-10-28 ANET  sell market qty   7 filled   2 @   190.06  official open   190.17 (   -5.8 bp)  day range 184.77-191.11
+  2026-10-28 GLW   sell market qty   4 filled   3 @   128.00  official open   128.74 (  -57.5 bp)  day range 125.41-133.24
+  2026-10-28 PANW  buy  limit  qty   6 filled   1 @   402.73  official open   401.60 (  +28.1 bp)  day range 393.49-406.88
+  2026-10-28 BBY   buy  limit  qty  25 filled   2 @    98.81  official open    98.38 (  +43.7 bp)  day range 96.32-98.50  OUTSIDE RANGE
+  2026-11-27 TRGP  buy  limit  qty   6 filled   1 @   281.84  official open   285.50 ( -128.2 bp)  day range 275.98-285.59
+  2026-11-27 BAX   buy  limit  qty  36 filled  36 @    27.47  official open    27.23 (  +88.1 bp)  day range 26.71-27.39  OUTSIDE RANGE
+  2026-11-27 PTC   buy  limit  qty   2 filled   1 @   196.46  official open   196.31 (   +7.6 bp)  day range 196.25-196.98
+  2026-12-28 ADI   sell market qty   2 filled   2 @   358.00  official open   357.15 (  +23.8 bp)  day range 355.72-363.28
+  2026-12-28 AJG   sell market qty   3 filled   2 @   282.72  official open   287.11 ( -152.9 bp)  day range 286.12-289.67  OUTSIDE RANGE
+  2026-12-28 VLTO  sell market qty  13 filled   1 @   117.65  official open   117.88 (  -19.5 bp)  day range 117.65-118.56
+  2026-12-28 XOM   sell market qty   6 filled   6 @   160.50  official open   161.30 (  -49.6 bp)  day range 160.40-161.56
+  2026-12-28 NUE   buy  limit  qty   5 filled   4 @   277.00  official open   274.60 (  +87.4 bp)  day range 274.15-279.41
+  2026-12-28 VLO   buy  limit  qty   5 filled   5 @   368.00  official open   368.00 (   +0.0 bp)  day range 362.92-369.49
+  2026-12-28 BEN   buy  limit  qty  37 filled  37 @    31.50  official open    31.32 (  +57.5 bp)  day range 31.31-31.70
+  2026-12-28 FOX   buy  limit  qty  35 filled   2 @    66.52  official open    65.93 (  +89.5 bp)  day range 65.72-66.40  OUTSIDE RANGE
+  2026-12-28 FOXA  buy  limit  qty  31 filled  31 @    74.13  official open    74.00 (  +17.6 bp)  day range 73.62-74.41
+  2026-12-28 PLTR  buy  limit  qty   6 filled   6 @   205.61  official open   205.73 (   -5.8 bp)  day range 203.05-207.65
+  2026-12-28 SN    buy  limit  qty  20 filled  15 @   247.71  official open   246.35 (  +55.2 bp)  day range 246.02-250.44
+  18 orders with a fill; 1 at the official open; 4 outside the official day range
+
+======================================================================================
+Completion leg: planned vs journal-confirmed vs broker-filled notional
+  2026-10-28  rows 70  planned $112,945  journal-confirmed $94,816 (83.9%)  broker-filled $105,953 (93.8%)  journal statuses {'filled': 58, 'unknown': 11, 'new': 1}
+  2026-11-27  rows 92  planned $129,222  journal-confirmed $101,133 (78.3%)  broker-filled $130,664 (101.1%)  journal statuses {'unknown': 13, 'filled': 76, 'new': 3}
+  2026-12-28  rows 87  planned $129,577  journal-confirmed $96,601 (74.6%)  broker-filled $128,597 (99.2%)  journal statuses {'unknown': 10, 'filled': 62, 'canceled': 1, 'new': 10, 'partially_filled': 4}
+
+data flags: {'split-corrected SNDK x8': 10, 'TECH open from Alpaca IEX bar': 4, 'no official open': 2}
