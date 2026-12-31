@@ -28,6 +28,12 @@ Key conventions:
     zero equity. `trim_equity_padding()` is the ONE shared trim used both
     here and by dashboard._compute_performance so the two can never
     disagree about where the account's history starts.
+  - Alpaca's daily closes leave out a position whose asset went inactive
+    (TECH, every close since 2026-12-03). The equity points every caller
+    feeds in here are the broker's closes with what they leave out put
+    back — measured, close by close, against the broker's own closing
+    intraday mark (core/equity_ledger.py) — so drawdowns and returns
+    describe the whole account.
 """
 
 from __future__ import annotations
@@ -72,14 +78,21 @@ def trim_equity_padding(timestamps: list, equity: list) -> tuple[list, list]:
     return ts_ms, eq
 
 
-def fetch_forward_equity(mc, logger=None) -> list[tuple[int, float]]:
-    """Trimmed (ts_ms, equity) points from Alpaca, `period=all`.
+def fetch_forward_equity_with_info(mc, logger=None) -> tuple[list, dict]:
+    """([(ts_ms, equity)], correction info): trimmed daily closes from
+    Alpaca, `period=all`, with what the broker's daily history leaves out
+    put back (core/equity_ledger.correct_series — never raises; on any
+    internal error the broker's series is used as it came). A session of
+    the last 30 days that was not measured yet costs one more read (the
+    intraday history).
 
     `period=all` (not 1A) so Alpaca only returns days the account actually
     existed — the same choice dashboard._compute_performance documents.
-    Raises on network/auth failure; callers decide how loudly.
+    Raises on network/auth failure of the history fetch itself; callers
+    decide how loudly.
     """
     from core.alpaca import alpaca_request
+    from core.equity_ledger import INTRADAY_PATH, correct_series
     hist = alpaca_request(
         "GET",
         "v2/account/portfolio/history?period=all&timeframe=1D&extended_hours=false",
@@ -87,7 +100,17 @@ def fetch_forward_equity(mc, logger=None) -> list[tuple[int, float]]:
     )
     ts_ms, eq = trim_equity_padding(
         hist.get("timestamp") or [], hist.get("equity") or [])
-    return list(zip(ts_ms, eq))
+    corrected, info = correct_series(
+        mc, ts_ms, eq,
+        fetch_intraday=lambda: alpaca_request(
+            "GET", INTRADAY_PATH, mc, logger=logger),
+        logger=logger)
+    return list(zip(ts_ms, corrected)), info
+
+
+def fetch_forward_equity(mc, logger=None) -> list[tuple[int, float]]:
+    """The points of fetch_forward_equity_with_info, without the info."""
+    return fetch_forward_equity_with_info(mc, logger=logger)[0]
 
 
 # ── Bundle reference cache ────────────────────────────────────────────────
@@ -334,8 +357,19 @@ def tracking_snapshot(mc, state: dict, logger=None) -> Optional[dict]:
         ref = get_backtest_reference(mc)
         if not ref:
             return None
-        pts = fetch_forward_equity(mc, logger=logger)
-        return compute_tracking(pts, ref, state.get("forward_test_start"))
+        pts, info = fetch_forward_equity_with_info(mc, logger=logger)
+        snap = compute_tracking(pts, ref, state.get("forward_test_start"))
+        try:
+            from core.equity_ledger import describe, problems
+            note = describe(info)
+            if note:
+                snap["series_note"] = note
+            probs = problems(info)
+            if probs:
+                snap["series_problems"] = probs
+        except Exception:
+            pass
+        return snap
     except Exception as e:
         if logger:
             logger.warning(f"  tracking snapshot failed (non-fatal): {e}")

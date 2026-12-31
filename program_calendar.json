@@ -94,6 +94,14 @@
       "resolution": "2026-12-29: REVERT (frozen rule: fill rate < 70% on 2 of 3 days; measured 1.3% / 1.3% / 10.6% - Alpaca's paper venue does not simulate the opening auction). Report: research repo results/v7/execution/AUCTION1_REPORT.md (commit 3408f92). Applied by config migration 2026-12-auction-revert-v1: combo_v2_process is back on marketable_limit; no slot uses the auction."
     },
     {
+      "date": "2026-12-30",
+      "label": "Performance series: correct it for the frozen TECH position? The broker's daily equity history leaves the position out since the 2026-12-03 close, so drawdowns and returns read 13-21% low and XK1 / PK1 read as breached on the uncorrected series",
+      "kind": "decision",
+      "severity": "high",
+      "resolved": true,
+      "resolution": "2026-12-30: owner approved. Corrected from the 2026-12-03 close on (core/equity_ledger.py, equity_corrections.json; OPS_LOG 2026-12-30 after the close). Max drawdown -33.8% / -33.6% / -35.9% instead of -43.2% / -43.8% / -49.9%; no kill bar is breached. Protocol files untouched."
+    },
+    {
       "date": "2026-12-31",
       "label": "Process slot: first live annual re-selection (process_spec_v2.json, research repo: select at Dec-31, trade 2027). After the Dec 31 close, with price data through that date: wf_select.py --spec results/v7/wf/process_spec_v2.json --cutoff 2026-12-31, then scripts/build_variant.py --variant process and deploy the new bundle. The bot never re-selects by itself; until this is done the slot keeps trading the 2026 bootstrap picks.",
       "kind": "decision",

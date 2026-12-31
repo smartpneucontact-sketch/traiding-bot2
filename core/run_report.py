@@ -193,6 +193,10 @@ class RunReport:
             dd = tr.get("max_drawdown_pct")
             if dd is not None:
                 lines.append(f"    Max drawdown:          {dd:.2f}%")
+            if tr.get("series_note"):
+                lines.append(f"    Note:                  {tr['series_note']}")
+            for prob in tr.get("series_problems") or []:
+                lines.append(f"    Series warning:        {prob}")
             lines.append("")
 
         # Trade journal summary

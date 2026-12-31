@@ -839,6 +839,14 @@ def run_trading_pipeline(force=False, model_filter=None, stage="main"):
         with status_lock:
             bot_status["next_run_at"] = nr
 
+    # Once a day, whoever is or is not looking at the dashboard: read each
+    # slot's performance series in the background, which measures any close
+    # not measured yet (the intraday history it is measured against only
+    # reaches 30 days back) and gives /ready something current to report.
+    # Read-only towards the broker; never raises, never blocks this job.
+    if stage == "main":
+        _refresh_series_info_async()
+
 
 # ═══════════════════════════════════════════════════════════════════════════
 # FLASK APP
@@ -1347,17 +1355,8 @@ def api_history_model(model_name):
             f"v2/account/portfolio/history?period={period}&timeframe=1D&extended_hours=false",
             mc, logger=logger
         )
-        timestamps = hist.get("timestamp", [])
-        equity = hist.get("equity", [])
-        profit_loss = hist.get("profit_loss", [])
-        profit_loss_pct = hist.get("profit_loss_pct", [])
-        return {
-            "timestamps": timestamps,
-            "equity": equity,
-            "profit_loss": profit_loss,
-            "profit_loss_pct": profit_loss_pct,
-            "base_value": hist.get("base_value", 0),
-        }
+        # Corrected for what the broker's daily closes leave out.
+        return _history_payload(mc, hist, logger)
 
     data = _cached_api_call(f"history_{model_name}_{period}", fetch, ttl=120)
     if data is None:
@@ -1872,8 +1871,26 @@ def _window_start_ms(window_days: Optional[int], inception_ts_ms: Optional[int])
     return int((datetime.now() - timedelta(days=window_days)).timestamp() * 1000)
 
 
-def _fetch_equity_history(mc, logger) -> tuple[list, list]:
-    """Padding-trimmed (ts_ms, equity) from Alpaca portfolio history.
+# Latest equity-correction info per slot (core/equity_ledger), refreshed by
+# every full-history fetch. /ready reads it instead of calling the broker.
+_series_info: dict = {}
+# When a background refresh of that info was last started, per slot.
+_series_refresh_started: dict = {}
+_series_refetched: dict = {}        # slot -> when a window last forced a fresh full-history read
+SERIES_INFO_MAX_AGE_S = 6 * 3600.0
+
+
+def _fetch_equity_series(mc, logger) -> dict:
+    """The slot's daily closes since funding, as the whole dashboard reads
+    them: {"ts_ms", "equity", "equity_raw", "correction"}.
+
+    `equity_raw` is Alpaca's portfolio history, padding-trimmed; `equity`
+    is the same series with what the broker's daily closes leave out put
+    back (core/equity_ledger: a position whose asset went inactive is
+    missing from the daily history while the live equity counts it — TECH,
+    every close since 2026-12-03; each close is measured against the
+    broker's own closing intraday mark). `correction` says what was added
+    where and what could not be measured.
 
     Uses `period=all` (not 1A) so Alpaca returns only days the account has
     actually existed — with period=1A it pads pre-funding days with a
@@ -1882,16 +1899,211 @@ def _fetch_equity_history(mc, logger) -> tuple[list, list]:
     padding is stripped by core.tracking.trim_equity_padding — the ONE
     shared trim used by both _compute_performance and /api/tracking so the
     two can never disagree about where the account's history starts.
-    Raises on network failure; callers wrap.
+    Raises on network failure of the history fetch; callers wrap. The
+    correction itself never raises (the broker's series is used as is).
     """
+    from core.equity_ledger import INTRADAY_PATH, correct_series
     from core.tracking import trim_equity_padding
     hist = pipeline.alpaca_request(
         "GET",
         "v2/account/portfolio/history?period=all&timeframe=1D&extended_hours=false",
         mc, logger=logger,
     )
-    return trim_equity_padding(
+    ts_ms, raw = trim_equity_padding(
         hist.get("timestamp") or [], hist.get("equity") or [])
+    equity, info = correct_series(
+        mc, ts_ms, raw, state=_load_model_state(mc.name),
+        fetch_intraday=lambda: pipeline.alpaca_request(
+            "GET", INTRADAY_PATH, mc, logger=logger),
+        logger=logger)
+    _series_info[mc.name] = (info, time.time())
+    return {"ts_ms": ts_ms, "equity": equity, "equity_raw": raw,
+            "correction": info}
+
+
+def _fetch_equity_history(mc, logger) -> tuple[list, list]:
+    """(ts_ms, equity) of _fetch_equity_series — the corrected closes.
+    Every performance figure on the dashboard goes through here."""
+    series = _fetch_equity_series(mc, logger)
+    return series["ts_ms"], series["equity"]
+
+
+def _series_notes(info: dict) -> dict:
+    """The fields a payload carries about its series: nothing at all when
+    the broker's closes were used as they came and nothing is wrong."""
+    from core.equity_ledger import describe, problems, summarize
+    out: dict = {}
+    probs = problems(info)
+    if (info or {}).get("applied"):
+        out["series_note"] = describe(info)
+    if probs:
+        out["series_problems"] = probs
+    if out:
+        out["series_correction"] = summarize(info)
+    return out
+
+
+def _history_payload(mc, hist: dict, logger) -> dict:
+    """A portfolio-history window (any `period`, daily timeframe) as the
+    dashboard serves it: Alpaca's arrays with what its daily closes leave
+    out put back — the amounts of the slot's FULL corrected series, close
+    by close, so a window can never disagree with the scoreboards. Field
+    names and shapes are unchanged; `equity_raw`, `series_correction`,
+    `series_note` and `series_problems` are added only when there is
+    something to say — which includes a window that had to be served
+    without the full history, and a window close the full history does not
+    confirm. Never raises — the broker's arrays are served as they came if
+    the correction cannot be made."""
+    eq = hist.get("equity", [])
+    out = {
+        "timestamps": hist.get("timestamp", []),
+        "equity": eq,
+        "profit_loss": hist.get("profit_loss", []),
+        "profit_loss_pct": hist.get("profit_loss_pct", []),
+        "base_value": hist.get("base_value", 0),
+    }
+    try:
+        from core.equity_ledger import (clean_tol, correct_profit_loss,
+                                        problems as _series_problems,
+                                        session_date)
+        key = f"equity_series_{mc.name}"
+        series = _cached_api_call(
+            key, lambda: _fetch_equity_series(mc, logger), ttl=60)
+
+        def index(series):
+            info = series["correction"]
+            full = [(session_date(t), r, u) for t, r, u in
+                    zip(series["ts_ms"], series["equity_raw"], info["usd"])]
+            return info, full, {s: k for k, (s, _r, _u) in enumerate(full)
+                                if s is not None}
+
+        days = [session_date(t) for t in out["timestamps"]]
+        if series:
+            info, full, at = index(series)
+            if (at and any(d is not None and d > max(at) for d in days)
+                    and time.time() - _series_refetched.get(mc.name, 0.0) >= 60.0):
+                # The minute a new daily close appears the cached full
+                # history does not hold it yet: read it again rather than
+                # serve that one close without its correction (once a
+                # minute at most: a window point the full history never
+                # gets must not turn every request into two reads).
+                _series_refetched[mc.name] = time.time()
+                try:
+                    fresh = _fetch_equity_series(mc, logger)
+                    with _cache_lock:
+                        _api_cache[key] = (fresh, time.time())
+                    series = fresh
+                    info, full, at = index(series)
+                except Exception:
+                    pass
+        if not series:
+            # No full history: this window is the broker's own series.
+            # Say so, unless the last read found nothing to correct.
+            last = _series_info.get(mc.name)
+            if (last is None or (last[0] or {}).get("applied")
+                    or _series_problems(last[0])):
+                out["series_problems"] = [
+                    "the account's full history could not be read just now — "
+                    "these figures are the broker's own, without what its "
+                    "daily closes leave out"]
+            return out
+        notes = _series_notes(info)
+        usd, first, odd = [], None, []
+        for d, v in zip(days, eq):
+            k = at.get(d)
+            try:
+                # The same close in both reads (the broker restates a close
+                # by cents now and then: inside the clean band it is the
+                # same close).
+                same = k is not None and abs(float(v) - full[k][1]) <= clean_tol(full[k][1])
+                real = float(v) > 0
+            except (TypeError, ValueError):
+                same = real = False
+            usd.append(full[k][2] if same else 0.0)
+            if first is None and k is not None:
+                first = k
+            if real and not same and d is not None and at and d >= min(at):
+                odd.append(d)       # a close of this window the full history does not confirm
+        usd += [0.0] * (len(eq) - len(usd))
+        if any(usd):
+            prev_usd = full[first - 1][2] if first else 0.0
+            pl, plp, base = correct_profit_loss(
+                eq, usd, out["profit_loss"], out["profit_loss_pct"],
+                prev_usd, out["base_value"])
+            out.update(
+                equity=[round(float(v) + u, 2) if u else v for v, u in zip(eq, usd)],
+                profit_loss=pl, profit_loss_pct=plp, base_value=base,
+                equity_raw=eq)
+        out.update(notes)
+        if odd:
+            out["series_problems"] = list(out.get("series_problems") or []) + [
+                f"{len(odd)} close(s) of this window are not in the account's "
+                f"full history as the broker reports it and are shown "
+                f"uncorrected: " + ", ".join(sorted(set(odd))[:6])
+                + (" …" if len(set(odd)) > 6 else "")]
+    except Exception as e:
+        logger.warning(f"history correction failed [{mc.name}] "
+                       f"(broker series served as is): {e}")
+    return out
+
+
+def _attach_series_correction(result: dict, series: dict, ref: dict,
+                              start_iso) -> None:
+    """Say on a tracking payload that its series was corrected, what could
+    not be measured, and what the broker's own series would read. The
+    pre-registered criteria are scored on `result`; the raw figures ride
+    along for audit. Adds nothing for a slot whose closes were used as
+    they came. Never raises."""
+    try:
+        from core.tracking import compute_tracking
+        info = series.get("correction") or {}
+        result.update(_series_notes(info))
+        if info.get("applied"):
+            raw_tr = compute_tracking(
+                list(zip(series["ts_ms"], series["equity_raw"])), ref, start_iso)
+            if raw_tr.get("status") == "ok":
+                result["raw_series"] = {
+                    k: raw_tr.get(k) for k in (
+                        "equity_last", "cum_return_pct", "live_geo_monthly_pct",
+                        "max_drawdown_pct", "live_drawdown_pct",
+                        "realized_vol_monthly_pct")}
+    except Exception:
+        pass
+
+
+def _refresh_series_info_async(force: bool = False) -> None:
+    """Make sure /ready has something to say about every active slot's
+    performance series even when nobody opens a performance view: start
+    one background read per slot whose info is missing or older than
+    SERIES_INFO_MAX_AGE_S (at most one start per slot every 10 minutes).
+    Never raises, never blocks."""
+    try:
+        if app.config.get("TESTING") and not force:
+            return
+        now = time.time()
+        stale = []
+        for mc in pipeline.get_active_models():
+            have = _series_info.get(mc.name)
+            if have is not None and now - have[1] <= SERIES_INFO_MAX_AGE_S:
+                continue
+            if now - _series_refresh_started.get(mc.name, 0.0) < 600.0:
+                continue
+            _series_refresh_started[mc.name] = now
+            stale.append(mc)
+        if not stale:
+            return
+
+        def work():
+            lg = logging.getLogger("dashboard")
+            for mc in stale:
+                try:
+                    _fetch_equity_series(mc, lg)
+                except Exception as e:
+                    lg.warning(f"equity series refresh failed [{mc.name}]: {e}")
+
+        threading.Thread(target=work, name="series-info", daemon=True).start()
+    except Exception:
+        pass
 
 
 def _compute_performance(model_name: str) -> dict:
@@ -1917,7 +2129,8 @@ def _compute_performance(model_name: str) -> dict:
     # 1) Model equity history — shared fetch+trim helper (also used by
     # /api/tracking) so the two can never disagree about padding.
     try:
-        ts_ms, equity = _fetch_equity_history(mc, logger)
+        _series = _fetch_equity_series(mc, logger)
+        ts_ms, equity = _series["ts_ms"], _series["equity"]
     except Exception as e:
         return {"error": f"Failed to fetch portfolio history: {e}"}
 
@@ -2051,6 +2264,13 @@ def _compute_performance(model_name: str) -> dict:
         "current_positions": sorted(model_positions, key=lambda x: x["unrealized_plpc"], reverse=True),
         "indicator_help": INDICATOR_HELP,
     }
+    # The model returns above are computed on the corrected closes: say
+    # so, and say what could not be measured (nothing is added for a slot
+    # whose closes were used as they came).
+    try:
+        result.update(_series_notes(_series["correction"]))
+    except Exception:
+        pass
 
     with _perf_cache_lock:
         _perf_cache[model_name] = (result, time.time())
@@ -2368,7 +2588,8 @@ def _tracking_payload(model_name: str) -> Optional[dict]:
                     "forward test started but slot is inactive — no "
                     "equity source")
         else:
-            ts_ms, equity = _fetch_equity_history(mc, logger)
+            series = _fetch_equity_series(mc, logger)
+            ts_ms, equity = series["ts_ms"], series["equity"]
             # SPY same-window regime context — OPTIONAL. Any failure just
             # leaves the spy fields null.
             spy_points = None
@@ -2391,6 +2612,7 @@ def _tracking_payload(model_name: str) -> Optional[dict]:
             result = compute_tracking(
                 list(zip(ts_ms, equity)), ref, start_iso,
                 spy_points=spy_points)
+            _attach_series_correction(result, series, ref, start_iso)
         result["model"] = model_name
         result["reference"] = {
             "geo_monthly_return": ref.get("geo_monthly_return"),
@@ -2457,6 +2679,7 @@ def api_sleeves(model_name):
             closes: dict = {}
             equity_by_date: dict = {}
             fetch_gaps: list[str] = []
+            series_notes: dict = {}     # what the equity series says about itself
             if entries and mc:
                 start_iso = str(entries[0].get("date"))[:10]
                 syms = sorted({s for e in entries
@@ -2472,8 +2695,9 @@ def api_sleeves(model_name):
                 except Exception as e:
                     fetch_gaps.append(f"daily bars fetch failed: {e}")
                 try:
-                    ts_ms, equity = _fetch_equity_history(mc, logger)
-                    for t, e in zip(ts_ms, equity):
+                    _series = _fetch_equity_series(mc, logger)
+                    series_notes = _series_notes(_series["correction"])
+                    for t, e in zip(_series["ts_ms"], _series["equity"]):
                         d = datetime.fromtimestamp(
                             t / 1000.0, tz=timezone.utc).strftime("%Y-%m-%d")
                         equity_by_date[d] = e
@@ -2486,6 +2710,7 @@ def api_sleeves(model_name):
             result = compute_attribution(
                 history, closes, equity_by_date,
                 leverage=mc.target_leverage if mc else 1.0)
+            result.update(series_notes)
             result["data_gaps"] = fetch_gaps + result.get("data_gaps", [])
             ref = get_backtest_reference(mc) or {}
             result["reference"] = {
@@ -2522,10 +2747,14 @@ def _equity_points_payload(model_name: str) -> Optional[dict]:
         mc = _get_model_config(model_name)
         state = _load_model_state(model_name)
         points: list = []
+        probs: list = []
         if mc is not None:
-            ts_ms, equity = _fetch_equity_history(mc, logger)
-            points = [[t, e] for t, e in zip(ts_ms, equity)]
-        return {"points": points,
+            from core.equity_ledger import problems as _series_problems
+            series = _fetch_equity_series(mc, logger)
+            points = [[t, e] for t, e in
+                      zip(series["ts_ms"], series["equity"])]
+            probs = _series_problems(series["correction"])
+        return {"points": points, "series_problems": probs,
                 "forward_test_start": state.get("forward_test_start")}
 
     return _cached_api_call(f"equity_points_{model_name}", fetch, ttl=300)
@@ -2624,6 +2853,24 @@ def _protocol_payload(model_name: str) -> Optional[dict]:
         score = score_protocol(tracking, slip, recons, state, proto,
                                rel_metrics=rel_metrics)
         score["model"] = model_name
+        # The criteria are scored on the corrected closes; say so, and
+        # carry what the broker's own series would read.
+        for _k in ("series_note", "series_problems", "series_correction",
+                   "raw_series"):
+            if (tracking or {}).get(_k) is not None:
+                score[_k] = tracking[_k]
+        # A relative leg is only as good as BOTH series: what could not be
+        # put right in a baseline's series is said on this scoreboard too.
+        try:
+            for _b in sorted(k for k in (rel_metrics or {})
+                             if not str(k).startswith("_")):
+                _bp = (_equity_points_payload(_b) or {}).get("series_problems")
+                if _bp:
+                    score["series_problems"] = (
+                        list(score.get("series_problems") or [])
+                        + [f"baseline {_b}: {p}" for p in _bp])
+        except Exception:
+            pass
         return score
 
     return _cached_api_call(f"protocol_{model_name}", fetch, ttl=60)
@@ -2695,6 +2942,12 @@ def api_compare():
                         calmar = live_calmar_from_tracking(tr)
                         entry["live_calmar"] = (
                             round(calmar, 4) if calmar is not None else None)
+                        if tr.get("series_note"):
+                            entry["series_note"] = tr["series_note"]
+                            entry["raw_max_drawdown_pct"] = (
+                                tr.get("raw_series") or {}).get("max_drawdown_pct")
+                        if tr.get("series_problems"):
+                            entry["series_problems"] = tr["series_problems"]
                 except Exception as e:
                     entry["tracking_error"] = str(e)
                 try:
@@ -3315,11 +3568,8 @@ def apiv1_equity(model_name):
         return _cors_response({
             "model": model_name,
             "period": period,
-            "timestamps": hist.get("timestamp", []),
-            "equity": hist.get("equity", []),
-            "profit_loss": hist.get("profit_loss", []),
-            "profit_loss_pct": hist.get("profit_loss_pct", []),
-            "base_value": hist.get("base_value", 0),
+            # Corrected for what the broker's daily closes leave out.
+            **_history_payload(mc, hist, logger),
         })
     except Exception as e:
         return _cors_response({"error": str(e)}, 500)
@@ -3665,6 +3915,26 @@ def ready():
                         f"during market hours")
     except Exception:
         pass
+    # Performance series (2026-12-30): closes that could not be measured,
+    # or that differ from the broker's own closing mark. One line per
+    # slot, appended AFTER the warnings cap (they must not crowd an
+    # invariant warning out). Read from the last full-history fetch; a
+    # slot with none, or an old one, gets a background read started here.
+    series_notes: list[str] = []
+    try:
+        from core.equity_ledger import problems as _series_problems
+        _refresh_series_info_async()
+        for _name, (_info, _at) in sorted(_series_info.items()):
+            _msgs = _series_problems(_info)
+            if _msgs:
+                _age = time.time() - _at
+                _old = (f" (as read {int(_age // 3600)} h ago)"
+                        if _age > SERIES_INFO_MAX_AGE_S else "")
+                series_notes.append(
+                    f"{_name}: performance series{_old} — "
+                    + " | ".join(_msgs))
+    except Exception:
+        pass
     inv_warnings: list[str] = list(inv_warnings_extra)
     try:
         from core.invariants import load_last_status
@@ -3709,7 +3979,7 @@ def ready():
     return jsonify({
         "ready": ok,
         "problems": problems,
-        "warnings": inv_warnings + baseline_notes,
+        "warnings": inv_warnings + baseline_notes + series_notes,
         "last_run_at": bot_status.get("last_run_at"),
         "last_run_status": bot_status.get("last_run_status"),
     }), (200 if ok else 503)
@@ -3850,6 +4120,7 @@ V2_DASHBOARD_HTML = """<!DOCTYPE html>
   .pill-warn { background: rgba(251, 191, 36, 0.15); color: var(--warn); }
   .slot .bt-ref { margin-top: 14px; padding: 10px 12px; background: var(--panel-2); border-radius: 8px; font-size: 12px; color: var(--muted); }
   .slot .bt-ref strong { color: var(--text); font-weight: 500; }
+  .slot .bt-ref.warn { color: var(--warn); }
 
   .panels { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
   .panel {
@@ -4046,6 +4317,16 @@ function renderSlot(r) {
     btRef = `<div class="bt-ref" title="Backtest reference figures from the model bundle's backtest_reference dict — not live performance.">Backtest claim: <strong>${fmtPctNoSign(bt.mean_monthly_return)}</strong> mean/mo, Sharpe <strong>${bt.sharpe?.toFixed(2)}</strong>, max DD <strong>${fmtPctNoSign(bt.max_drawdown)}</strong> over ${bt.window || 'reference window'}.</div>`;
   }
 
+  // Returns and drawdown above are computed on the corrected closes: a
+  // position the broker cannot trade is missing from its daily history.
+  let seriesNote = '';
+  const eqSrc = r.equity1M || r.equity1W || {};
+  if (eqSrc.series_note) {
+    seriesNote = `<div class="bt-ref" title="Alpaca's daily equity history leaves out a position whose asset went inactive, while the live account value counts it. Each close is measured against the broker's own closing intraday mark. Returns and drawdown here are computed on the corrected closes.">${escHtml(eqSrc.series_note)}</div>`;
+  }
+  seriesNote += (eqSrc.series_problems || []).map(p =>
+    `<div class="bt-ref warn">&#9888; ${escHtml(p)}</div>`).join('');
+
   el.innerHTML = `
     <div class="head">
       <div>
@@ -4065,6 +4346,7 @@ function renderSlot(r) {
       <div class="kpi"><div class="k">Last rebalance</div><div class="v">${lastRebalStr}</div></div>
     </div>
     ${btRef}
+    ${seriesNote}
   `;
   return el;
 }
@@ -4163,6 +4445,22 @@ const statusPill = (s) => {
   return `<span class="pill ${c}" style="${style}">${s || 'NA'}</span>`;
 };
 
+const escHtml = (t) => String(t == null ? '' : t)
+  .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+// Under a scoreboard whose figures are computed on the corrected closes:
+// one muted line saying so, with what the broker's own history would
+// read — and, in the warning colour, every close the correction could
+// NOT put right (a figure above may then be off, a KILL included).
+function seriesNoteLine(note, raw, problems) {
+  const warn = (problems || []).map(p =>
+    `<div style="margin-top:6px;font-size:11px" class="warn">&#9888; Performance series: ${escHtml(p)}</div>`).join('');
+  if (!note) return warn;
+  const rawDd = raw && raw.max_drawdown_pct != null
+    ? ` On the broker's uncorrected history the worst drawdown would read ${(+raw.max_drawdown_pct).toFixed(1)}%.` : '';
+  return `<div style="margin-top:8px;font-size:11px;color:var(--muted)">${escHtml(note)}${rawDd}</div>${warn}`;
+}
+
 function renderProtocol(p) {
   const bindCls = p.binding === 'intact' ? 'pill-good'
     : p.binding === 'MODIFIED_AFTER_START' ? 'pill-bad' : '';
@@ -4188,7 +4486,7 @@ function renderProtocol(p) {
       binding <span class="pill ${bindCls}" style="${bindStyle}">${p.binding}</span>
     </div>
     <table><thead><tr><th>ID</th><th>Value</th><th>Threshold</th><th>When</th><th>Status</th></tr></thead>
-    <tbody>${rows}</tbody></table>`;
+    <tbody>${rows}</tbody></table>${seriesNoteLine(p.series_note, p.raw_series, p.series_problems)}`;
 }
 
 function renderSleeves(s) {
@@ -4218,7 +4516,7 @@ function renderSleeves(s) {
       <tr><td style="color:var(--muted)">unattributed residual</td>
         <td style="text-align:right" class="${cls(resid)}">${resid == null ? '—' : resid.toFixed(2) + ' pp'}</td>
         <td style="text-align:right;color:var(--muted)">costs/timing</td></tr>
-    </tbody></table>`;
+    </tbody></table>${seriesNoteLine(s.series_note, null, s.series_problems)}`;
 }
 
 function renderCompare(data) {
@@ -4244,12 +4542,19 @@ function renderCompare(data) {
       <td style="font-size:11px">${rel || '<span style="color:var(--muted)">—</span>'}</td>
     </tr>`;
   }).join('');
+  // Slots whose figures include a position the broker's daily history
+  // leaves out: say so once, with the uncorrected drawdowns.
+  const fixed = slots.filter(s => s.series_note);
+  const corrected = (fixed.length ? `<div style="margin-top:6px;font-size:11px;color:var(--muted)">Geo, MaxDD and Calmar include the frozen position the broker's daily history leaves out. Uncorrected MaxDD: ${
+    fixed.map(s => `${escHtml(s.model)} ${s.raw_max_drawdown_pct == null ? '—' : (+s.raw_max_drawdown_pct).toFixed(1) + '%'}`).join(', ')}.</div>` : '')
+    + slots.filter(s => (s.series_problems || []).length).map(s => s.series_problems.map(p =>
+        `<div style="margin-top:6px;font-size:11px" class="warn">&#9888; ${escHtml(s.model)}: ${escHtml(p)}</div>`).join('')).join('');
   document.getElementById('compare-panel').innerHTML = `
     <table><thead><tr><th>Slot</th><th>Version</th><th>Forward test</th>
       <th style="text-align:right">Geo %/mo</th><th style="text-align:right">MaxDD</th>
       <th style="text-align:right">Calmar</th><th>Protocol</th><th>Relative legs (common window)</th></tr></thead>
     <tbody>${rows}</tbody></table>
-    <div style="margin-top:8px;font-size:11px;color:var(--muted)">${data.note || ''}</div>`;
+    <div style="margin-top:8px;font-size:11px;color:var(--muted)">${data.note || ''}</div>${corrected}`;
 }
 
 async function refreshEvidence() {
@@ -4969,6 +5274,17 @@ def index():
 
         const labels = data.timestamps.map(ts => fmtET(ts, {{ mode: 'date' }}));
 
+        // The curve is the broker's daily closes plus what they leave out
+        // (a position the broker cannot trade): say so under the chart,
+        // and say which closes could not be measured.
+        if (data.series_note || (data.series_problems || []).length) {{
+            const lines = [];
+            if (data.series_note) lines.push(escapeHtml(data.series_note));
+            (data.series_problems || []).forEach(p => lines.push('&#9888; ' + escapeHtml(p)));
+            container.querySelector('.card').insertAdjacentHTML('beforeend',
+                `<p style="color:var(--text-dim);font-size:11px;margin-top:8px">${{lines.join('<br>')}}</p>`);
+        }}
+
         const chartKey = `chart-${{model}}`;
         if (charts[chartKey]) charts[chartKey].destroy();
 
@@ -5469,6 +5785,15 @@ def index():
 
         html += renderPerfWindowTabs(model, data, activeLabel);
         html += renderPerfWindow(model, data, activeLabel);
+
+        // The model's returns are computed on the broker's daily closes
+        // plus what they leave out: say so, and what could not be measured.
+        if (data.series_note || (data.series_problems || []).length) {{
+            const lines = [];
+            if (data.series_note) lines.push(escapeHtml(data.series_note));
+            (data.series_problems || []).forEach(p => lines.push('&#9888; ' + escapeHtml(p)));
+            html += `<p style="color:var(--text-dim);font-size:11px;margin-top:8px">${{lines.join('<br>')}}</p>`;
+        }}
 
         // Held positions (de-emphasized footer)
         const positions = data.current_positions || [];

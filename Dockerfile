@@ -21,6 +21,11 @@ COPY protocol.json protocol_exp.json protocol_process.json PROTOCOL.md ./
 # fault class the invariant checker flags — its first in-container run
 # caught this very line missing (2026-08-30).
 COPY spec_manifest.json program_calendar.json OPS_LOG.md ./
+# Reviewed corrections to the broker's daily equity history
+# (core/equity_ledger.py): without this file every performance figure and
+# protocol criterion silently falls back to the broker's series, which
+# leaves the frozen position out. sha256-pinned in spec_manifest.json.
+COPY equity_corrections.json ./
 
 # Persistent data dir (mount a Railway volume here for state + logs)
 RUN mkdir -p /app/data/state /app/data/logs

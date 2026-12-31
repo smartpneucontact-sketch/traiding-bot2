@@ -182,6 +182,37 @@ def run_invariant_checks(logger=None) -> dict:
     for name in sorted(extra):
         warn(f"slot '{name}' is active but not in spec_manifest.json")
 
+    # ── Pinned repo files ────────────────────────────────────────────────
+    # equity_corrections.json changes the series every performance figure
+    # and every protocol criterion is computed on (core/equity_ledger.py):
+    # the bytes in the image must be the ones the manifest was frozen with.
+    pinned = manifest.get("files")
+    if pinned is not None and not isinstance(pinned, dict):
+        n_checks += 1
+        fail("spec_manifest.json 'files' is not an object of path -> sha256")
+        pinned = {}
+    for rel, wanted in (pinned or {}).items():
+        n_checks += 1
+        actual = _sha256_file(MANIFEST_PATH.parent / str(rel))
+        if actual is None:
+            fail(f"pinned file '{rel}' is missing or unreadable "
+                 f"(not copied into the image?)")
+        elif actual != wanted:
+            fail(f"pinned file '{rel}': sha {actual[:12]} != manifest "
+                 f"{str(wanted)[:12]}")
+    # The reviewed corrections must be usable entry by entry and name only
+    # slots this bot runs: a typo there silently drops a 13% correction.
+    if "equity_corrections.json" in (pinned or {}):
+        n_checks += 1
+        try:
+            from core.equity_ledger import validate_file
+            for msg in validate_file(
+                    MANIFEST_PATH.parent / "equity_corrections.json",
+                    known_slots=set(manifest.get("slots") or {}) or None)[:5]:
+                fail(msg)
+        except Exception as e:
+            broke(f"equity_corrections.json validation errored: {e}")
+
     # ── Runtime constants actually imported by the trading code ─────────
     runtime = manifest.get("runtime") or {}
 

@@ -995,3 +995,297 @@ Known and deliberately left alone:
 Calendar: AUCTION1 items resolved; added the process slot's first live
 annual re-selection (process_spec_v2: cutoff 2026-12-31), which was not
 tracked anywhere.
+
+## 2026-12-30 (after the close) — Performance series corrected for the frozen TECH position (owner decision); post-open check of the pre-open deploy
+
+**Decision.** The pre-open entry above left one thing open: Alpaca's DAILY
+equity history — the series `core/tracking.py`, the protocol scorer and
+every dashboard performance view are computed on — leaves the frozen TECH
+position out from the 2026-12-03 close on, exactly as `last_equity` does.
+The owner was asked on 2026-12-30 whether to correct the series and
+answered yes. This entry records the correction. No protocol file is
+touched (all three bindings stay intact); no criterion, threshold,
+checkpoint or window changes. What changes is that the account value the
+criteria are scored on now includes a position the account really holds
+and the broker's live equity counts. The broker's own figures stay on
+every payload next to the corrected ones. The stop-loss scanner and the
+slot state are not touched by this deploy (core/risk.py and core/state.py
+are byte-identical to ef6f937).
+
+**How a close is measured.** Alpaca's intraday portfolio history
+(`period=30D&timeframe=15Min&extended_hours=false`) is the live equity
+sampled through the session; its mark at the close (16:00 New York, 13:00
+on a half day) counts every position the account holds. Read-only, all
+three accounts, 2026-12-30:
+
+| | primary | X | process |
+|---|---|---|---|
+| closing mark − daily close, 12-01 | +$9.67 | +$8.57 | +$32.02 |
+| closing mark − daily close, 12-02 | −$0.06 | +$1.67 | −$0.08 |
+| the same on each of the 18 closes 12-03..12-29, minus TECH's value | −$15.70 .. +$21.84 | −$20.02 .. +$28.10 | −$37.54 .. +$42.79 |
+| TECH position (shares × $72.99) | $8,774.09 | $11,914.99 | $19,291.59 |
+
+So for every session: left out of the daily close = closing mark − daily
+close, from the broker's own two series, as soon as the daily close
+exists. It does not depend on the closes around it or on the account
+value hours later, and it sees a position the day it freezes and the day
+it is paid out. Further evidence: the raw daily series loses 9.9% / 12.4%
+/ 18.2% on 2026-12-03 alone while the accounts gained 3.0% / 1.6% / 4.2%;
+the TECH asset is `inactive`, not tradable, not marginable; last TECH fill
+2026-12-01 (primary, X) and 2026-11-27 (process), no order and no merger
+activity since, so the amount is constant; the scanner's first-tick check
+of 2026-12-30 measured the same amounts against the 12-29 close to within
+$1.50.
+
+**What was built (core/equity_ledger.py).**
+- `decide`: closing mark and daily close within max($100, 0.25% of the
+  close) → clean. Otherwise only positions KNOWN not to trade are put
+  back, at THEIR OWN VALUE, never the measured difference:
+  (a) positions the stop-loss scanner held as not tradable that morning
+  and found missing from the close before (a stuck position the broker
+  counts is not one of them), when the difference is their value give or
+  take 5% of it — or MORE than their value (a second position froze that
+  day, a bad mark, cash that left after 16:00): they stand, the rest is
+  reported;
+  (b) positions left out of a neighbouring close (reviewed file or an
+  earlier measurement) — the nearest earlier close that says anything
+  (closes nobody measured or could explain are looked past, a clean close
+  ends the spell), or the very next one — when the difference is their
+  value within the clean band, so a new position of about the same size
+  is not mistaken for one that was just paid out;
+  (c) positions the scanner's check found left out of THIS close (its
+  record of the next morning, matched to the close by its `last_equity`
+  to the cent): the set of them closest to what the mark shows (its
+  record can list a position the broker does count), or all of them when
+  the mark shows at least their value.
+  (a) and (b) are what is known on the evening of the close. Once the
+  scanner's check of that close has been seen it has the last word and is
+  kept with the reading (`checked`): only what it found is put back; if
+  it found the close complete, nothing is — and a difference the mark
+  still shows stays reported; what it found and the mark does not show is
+  not added but listed. A difference nothing known accounts for is never
+  added: it is reported with its size — for good when it is 0.5% of the
+  close or more, for ten sessions when smaller. The same holds for the
+  other direction: where more was put back than the mark shows (inside
+  the 5%), the close is listed as possibly reading high. And a close that
+  does NOT show a position held that morning (paid out that day — or a
+  mark that missed it) is listed until the scanner's check settles it.
+- `measure` keeps each close's measurement in a per-slot ledger,
+  DATA_DIR/equity_ledger/<slot>.json (the daily close it was made against,
+  the closing mark, the verdict, the scanner's holdings and finding). It
+  is written only by this module and is not part of the slot state. The
+  intraday history reaches 30 days back, so a session is measured on the
+  first read after its daily close exists (the dashboard's own reads, and
+  a background read after each day's main run); one intraday read covers
+  every unmeasured session; the same set of sessions is not asked for
+  again for 15 minutes after a failed read, an hour after one that did
+  not serve their marks. A session's closing mark is read ONCE: a later
+  read that shows another number for it is kept next to it and reported,
+  and replaces it only when the scanner's own check of that close agrees
+  with the later number and not with the first (a first read that missed
+  the position is not kept for good; a series that later drops the
+  position from its past is not followed). A close the broker later moves
+  by less than the clean band is the same close (the verdict stands); one
+  moved further is decided afresh from its stored mark (a close restated
+  to hold the position is clean).
+- The scanner's record is only READ (state key `cutloss_anchor_check`,
+  written by the scanner since ef6f937). Until the scanner's check of a
+  close has been seen, a reading keeps what it names and can only gain
+  names.
+- A reviewed file, equity_corrections.json (repo root, copied into the
+  image, sha256-pinned in spec_manifest.json "files", validated entry by
+  entry by core/invariants.py — unusable entries, a key written twice,
+  weekend dates, unknown slots): the 18 closes 2026-12-03..2026-12-29 of
+  each account. Where it speaks it is used instead of the measurement
+  (it can raise, lower or withdraw one). An amount — "nothing" included —
+  that differs from what the close's own mark shows is used and reported
+  as differing, unless the entry states that difference itself
+  (`"mark_shows"`). The measurements of those 54 closes equal the file's
+  amounts to the cent.
+- A close with no verdict (the closing mark could not be read) is left as
+  the broker reports it and is reported: in the payloads
+  (`series_problems`), under the scoreboards and slot cards, on /ready,
+  in the run report.
+- The scanner's verdict on the latest close is also compared with what
+  the series shows for it (reviewed file included); a disagreement is
+  reported.
+- A ledger file that cannot be read is not overwritten (and reported);
+  readings that could not be stored are kept in the process's memory.
+- Nothing in the module raises into a caller; on any internal error the
+  broker's series is used as it came and the payload says so.
+
+**What reads the corrected closes.** dashboard `_fetch_equity_history`
+(performance panel, live-vs-backtest tracking, protocol scoreboards incl.
+the relative legs, compare, sleeve attribution, the day-P&L fallback),
+`/api/history` and `/api/v1/equity` (the slot cards' 7-day / 30-day return
+and 30-day drawdown, the equity charts; each close takes its amount from
+the slot's full corrected series, read again when the window holds a
+close that series does not have yet; `profit_loss`, `profit_loss_pct` and
+`base_value` recomputed where a correction touches them),
+core/tracking.py `fetch_forward_equity` (run report). Tracking, protocol,
+compare, performance and sleeves payloads carry `series_note`,
+`series_problems`, `series_correction` and the broker's figures
+(`raw_series`, `raw_max_drawdown_pct`); the history routes carry
+`equity_raw`; a shadow slot's scoreboard also carries what is wrong with
+its baseline's series. A window that had to be served without the full
+history, or that holds a close the full history does not confirm, says
+so. A slot with nothing to correct and nothing wrong gets byte-identical
+payloads.
+
+**The figures (scorer's own window, 2026-12-29 close).**
+
+| | primary | X | process |
+|---|---|---|---|
+| max drawdown, broker series | −43.24% | −43.76% | −49.86% |
+| max drawdown, corrected | −33.81% | −33.59% | −35.93% |
+| cumulative, broker series | −23.48% | −27.79% | −20.72% |
+| cumulative, corrected | −12.12% | −15.88% | +0.59% |
+| kill bar | K1 −45 | XK1 −40 | PK1 −45 |
+
+XK1 and PK1 read KILL on the broker's series and PASS on the corrected
+one; K1 passes on both.
+
+**Verification.**
+- Tests: tests/test_equity_ledger.py, 114 tests — the three accounts'
+  real daily and intraday histories as captured on 2026-12-30
+  (tests/fixtures), the rules, every review finding as a scenario, the
+  wiring, the dashboard routes and the run report. Full suite 678 passed
+  on Python 3.13; on 3.11 with the container's library versions 677
+  passed plus the known environmental failure
+  (test_primary_bundle_weights_byte_identical, see the pre-open entry).
+- Mutation run: 164 deliberate breakages of the new code; 163 make the
+  tests fail; the one left (the auction stage starting the daily read as
+  well) changes nothing.
+- Real data: the reviewed file alone, the measurements alone and both
+  give the same series, with this morning's real scanner records. Played
+  through the production sequence (tonight; the 12-30 close arriving; the
+  12-31 first-tick check): 18 closes corrected, then 19; no warning line.
+- Read-only probes of the running bot, 2026-12-30: all 41 closing marks
+  of each account identical between a read at ~16:35 and one at 19:42 ET;
+  `last_equity` (unrounded) equals the daily close within half a cent;
+  the daily point of a session appears only with the broker's overnight
+  roll (12-29's was not there at 23:51 ET on 12-29; 12-30's not at 19:42
+  ET on 12-30), so the first close measured by the bot itself is 12-30,
+  some time before the 12-31 open. Expected daily values $58,783.58 /
+  $71,881.21 / $71,781.20 (the 16:00 marks $67,557.67 / $83,796.20 /
+  $91,072.79 less TECH), to within the usual few dollars.
+- Independent adversarial review (subagents working on copies, each
+  finding reproduced by a script and re-run after the fix). Round 1 broke
+  the first design (a scanner hook plus a provisional rule on the live
+  account value: misread after-hours moves in both directions) — replaced
+  by the measurement against the broker's closing marks. Round 2 found
+  that an unnamed difference put back "as measured" could raise a close
+  (removed: nothing unnamed is ever added) and 21 further items; a
+  confirmation pass on the fixes found three more (a bad first read kept
+  for good and silent on its evening; a mistaken reviewed "nothing" not
+  compared with the mark; a later name reaching back across silent
+  sessions), fixed as described above. A final narrow check of that last
+  change found nothing reading high, and nothing reading low without a
+  line, on realistic inputs for the three accounts; what remains needs
+  two things to go wrong at once and is listed under the limits.
+  What the reviews held throughout: payloads of a slot with nothing to
+  correct byte-identical to ef6f937 (78 routes x 3 variants); 3,396 window
+  closes consistent across equity / profit_loss / profit_loss_pct /
+  base_value; 34 damaged payload shapes x 6 routes without a new raise;
+  ~9,800 requests with 15% broker failures and a close arriving mid-run:
+  no exception, no close served high.
+- The verification of this deploy on the running bot (public routes,
+  /ready, an in-container read-only probe, and the first close the bot
+  measures itself) is recorded in the next entry.
+
+**Open finding, NOT changed here (owner's decision): where the scored
+window starts.** `compute_tracking` keeps the history points whose UTC
+date is on or after `forward_test_start`. Alpaca stamps a close at 20:00
+New York, i.e. the NEXT UTC day, so for a test that started Tuesday to
+Friday the window begins at the close before the start day (as intended),
+but for one that started on a Monday it begins at the start day's own
+close (the Friday close carries Saturday's date) and the first session is
+not scored. Primary (Mon 2026-07-20): first session +0.14%, immaterial
+(−12.00% instead of −12.12%). Process (Mon 2026-07-27): the account was in
+cash at $96,367.71 until its first funded rebalance that morning and
+closed the day at $90,545.12 (−6.04%); the scored window starts there.
+Counted from the close before: cumulative −5.49% instead of +0.59%, geo
+−1.08%/mo instead of +0.11%/mo; max drawdown unchanged (−35.93%).
+Candidate X (Tue 2026-07-21) is scored from the close before, as intended.
+Same labelling in `/api/sleeves` (equity keyed one session later than the
+price bars; read, not run). Reported to the owner 2026-12-30.
+
+**Known limits (documented, not fixed here).**
+- The first evening of a freeze reads low by the NEW position and says
+  so: nobody can name it until the scanner's check the next morning. A
+  position frozen for one close only and paid before the next open is
+  never named — that close stays as the broker has it, listed, until a
+  reviewed entry.
+- A session whose closing mark cannot be read within 30 days stays
+  unmeasured: it reads low by whatever was frozen — never high — and is
+  reported until a reviewed entry is added (new manifest pin, log entry).
+  A mark that was wrong on the day it was read is replaced only when a
+  later read AND the scanner's check of that close agree against it;
+  otherwise it stays, listed.
+- The 16:00 mark and the daily close are a few dollars apart on every
+  session (max $43 of 63 measured); a known position is put back at its
+  own value, so that noise never enters the series. A frozen position
+  worth less than the clean band (max($100, 0.25% of the close)) is not
+  seen; a difference under 0.5% of the close is listed for ten sessions
+  only.
+- A close can read too HIGH only when cash leaves after 16:00, or a
+  closing mark is wrong, by at least the value of a position held as not
+  tradable that morning and paid out that same day (or within the clean
+  band of one named next door) — and then until the scanner's check of
+  that close the next morning, unless that check fails or is missed too.
+  A name carried from an EARLIER close reaches across closes nobody
+  measured; one named LATER only reaches the close next door.
+  The accounts have shown neither event in the 63 closes measured.
+  Randomised runs (1,500 three-week histories per profile, with such
+  debits on 8% of days and wrong marks on 6%, sized to collide with
+  position values): no close too high in 187,493 (close, evening) pairs
+  without those events; 17 and 22 such coincidences with them (42 of
+  172,771 and 48 of 171,598 pairs), all but seven for the single evening
+  before the scanner's check.
+- A credit after 16:00 larger than 5% of the frozen value (none seen)
+  drops the correction for that close: it reads low, listed.
+- A first read of a closing mark that missed the position, on a day the
+  scanner left no record of the morning's holdings, reads low without a
+  line until a check of that close is seen; with the record it is listed
+  that evening and put right at the first intraday read after the check.
+- The later-reading rule follows the scanner's check: a check that is
+  wrong AND a later read that is wrong the same way would be followed.
+- When the morning record carries no usable finding about the close
+  before (a stale previous-close figure), every position it holds as not
+  tradable is a candidate that evening, one the broker counts included.
+- On a real payout day the "held that morning, not missing" line appears
+  that evening and clears at the next first-tick check; without a check
+  the next session it stays until a reviewed entry.
+- A scanner check that wrongly finds a close complete removes the names
+  taken the evening before; the difference stays listed. One that
+  wrongly finds a position missing cannot raise a close above what its
+  mark shows by more than 5% of that position.
+- If the broker's intraday series ever stops counting a frozen position
+  (it counts it today), marks and daily closes agree, the measurement
+  reads "nothing left out" and new closes fall back to the broker's
+  figures; closes already measured keep their marks. Nothing is added on
+  the scanner's word alone; every such close is listed ("the stop-loss
+  check found a position left out that the closing mark does not show")
+  until a reviewed entry settles it.
+- The ledger lives on the volume. If it is lost, the last 30 days are
+  measured again; older closes outside the reviewed file's range would be
+  unmeasured (reported, when a verdict exists before them) — copy the
+  ledger's amounts into the reviewed file from time to time.
+- /ready does not call the broker for this itself: it reports from the
+  last read of the series (the daily background read, or any performance
+  view), with its age when older than six hours, and starts a background
+  read when it has none.
+- TECH is carried at its last price $72.99, as the broker's live equity
+  does; the deal pays $73.00 ($1.20 / $1.63 / $2.64 more).
+- Reports written before today (research repo) quote the broker's series.
+
+**Post-open check of the pre-open deploy (2026-12-30 09:41 ET, read-only).**
+As expected in all three accounts: baseline check `explained` on the first
+tick (09:30:32), TECH verified with one lookup, baselines $67,830.21 /
+$84,122.30 / $91,077.23 = broker previous close $59,056.12 / $72,207.31 /
+$71,785.64 + TECH (residual −$0.70 / +$0.57 / −$1.44); TECH kept out of
+the tier book and of the 09:35 gate pass (X scaled ×1.0398: 54 market
+buys, all filled, none failed; primary held; process ungated); no order
+for TECH; no ERROR line in any log; process slot on marketable-limit;
+/ready green with the three intended notes. With the old baseline Tier 1
+would have needed a true one-day loss of 19.9% / 21.0% / 27.5%.

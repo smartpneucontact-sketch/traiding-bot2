@@ -9,9 +9,13 @@
     "History that motivated it: tier scale base, slot target_leverage,",
     "exec_* passthrough, missing protocol COPY, MIN_STOCKS_REQUIRED=500.",
     "2026-10-15: combo_v2_process pinned to exec_style \"auction\" (AUCTION1 measurement, migration 2026-10-auction-v1); the primary and exp slots stay on marketable_limit as same-day controls.",
-    "2026-12-29: AUCTION1 closed with REVERT (the paper venue does not simulate the opening auction: 1.3% / 1.3% / 10.6% of the planned notional filled). combo_v2_process is pinned back to exec_style \"marketable_limit\" (migration 2026-12-auction-revert-v1); no slot uses \"auction\"."
+    "2026-12-29: AUCTION1 closed with REVERT (the paper venue does not simulate the opening auction: 1.3% / 1.3% / 10.6% of the planned notional filled). combo_v2_process is pinned back to exec_style \"marketable_limit\" (migration 2026-12-auction-revert-v1); no slot uses \"auction\".",
+    "2026-12-30: \"files\" pins repo files by sha256. equity_corrections.json holds the reviewed corrections to the broker's DAILY equity history (TECH, left out of every daily close since 2026-12-03: $8,774.09 / $11,914.99 / $19,291.59 put back at the closes 2026-12-03..2026-12-29; later closes are measured by the bot against the broker's closing intraday mark). Every performance figure and protocol criterion is computed on the corrected closes, so a change to that file needs a new pin here and an OPS_LOG.md entry with the evidence."
   ],
-  "frozen": "2026-12-29",
+  "frozen": "2026-12-30",
+  "files": {
+    "equity_corrections.json": "e3e65494d4ae75ba9eb4d4b33fb0abc337b5b47c0fba35c56a6dfac1682c612d"
+  },
   "slots": {
     "combo_v2": {
       "enabled": true,
