@@ -1420,3 +1420,133 @@ slot: −5.5% from its true start against +0.6% as scored; entry above);
 the process slot's annual re-selection, due now (calendar 2026-12-31;
 the slot's next rebalance is 2027-01-26); Norgate; the sizing rule that
 made TECH the largest weight in every book.
+
+## 2027-01-01 (market holiday) — Process slot: selection for 2027 deployed (same three picks); scoreboards measured from the close before each test's first day
+
+Two owner decisions of 2027-01-01, deployed together while the market is
+closed (next session 2027-01-04). No protocol file is touched; all three
+bindings stay intact.
+
+### 1. Annual re-selection of the process slot (P_SWAP)
+
+**Result.** The selection for 2027 (cutoff 2026-12-31) is the same three
+sleeves as the 2026 bootstrap, in the same order: `dual_momentum_vol`
+1.0546, `xs_momentum_top30` 0.9713, `xs_momentum_12_1` 0.9209 (full-
+history Sharpe at 1x; fourth `xs_momentum_multi` 0.8980). Nothing trades
+differently, and no rebalance is due at the year boundary. Deployed on
+day 0 of the ten trading days P_SWAP allows.
+
+**Research side** (repo `Traiding 11`, branch `traiding-11-research`):
+- The frozen research panel ends 2026-03-27, so the selection needed
+  data the spec does not say how to obtain. The rule was written and
+  pushed before any bar was fetched (`5c4a573`), amended twice after
+  looking at prices only, each time before any score existed (`9fe3862`,
+  `2e30092`): `results/v7/wf/PANEL_EXTENSION_2026-12-31_PREREG.md`.
+  Append only — every frozen cell unchanged, same 1,040 tickers and 22
+  macro series, bars after 2026-03-27 chain-linked per ticker to its
+  last frozen bar from one Yahoo fetch.
+- Extended panel: 192 sessions appended; 1,011 tickers to 2026-12-31,
+  28 ending with the frozen panel (left the market or changed symbol),
+  1 cut by the 80% rule (MRNA); sha256 `13bd66e3…a952`; code `ac57d84`.
+- Selection: `results/v7/wf/selections/selection_2027.json`, file
+  sha256 `3cef1be7f623d19491d1ddf9c1543ed8dc177b05d70fa3702fc513abc1b1fabb`,
+  seal `e64ca686…e774`, commit `5dba58b`; 21 scoring runs ledgered under
+  `wf_score_v2`; report `results/v7/wf/SELECTION_2027_REPORT.md`.
+  `wf_select.py` refuses a second run for this cutoff.
+
+**Bundle.** `model/combo_v2_process/model.pkl` is now
+`combo_v2_process.2027.3cef1be7` (sha256 `04bc1689…16ac`), replacing
+`combo_v2_process.2026.eab69a50`. Built by `scripts/build_variant.py
+--variant process --selection-json <selection_2027.json>
+--reference-json scripts/process_reference.json`.
+- Construction identical to the 2026 bundle: every `ComboConfig` field
+  equal, the pickled strategy's config equal, `backtest_reference`
+  equal. On the same inputs (500 names, 420 sessions to 2026-12-31) the
+  two bundles return the same 69 weights, largest difference 0.
+- `scripts/process_reference.json` (new) is the reference block the 2026
+  bundle carries — the walk-forward PROCESS curve, the same for every
+  annual build. Kept in the repo so the build can be repeated.
+- Builder, provenance only: the bundle now carries the selection file's
+  full sha256 and its seal, and reads the Sharpes and data-revision
+  hashes under the keys `wf_select.py` writes (the 2026 bundle has null
+  in both). No knob of the construction changed.
+- Loads under Python 3.11 with the container's library versions.
+
+**Swap record.** P_SWAP says the selection sha256 and bundle version are
+logged in the slot's state at the swap; nothing did that. New:
+`core/protocol.note_bundle_version`, called by the runner after the
+state load on a live main run. The first run on a bundle version writes
+one row to `state["bundle_history"]` (date, version, the version it
+replaced, and for a process bundle the selection's year, cutoff, picks,
+file sha256 and seal). It is saved with the run's own state save — on
+the rebalance, "no rebalance due", stop and cool-down paths; a run that
+aborts before saving records it on the next run. It changes no other
+key and cannot raise. All three slots get their first
+row at the 2027-01-04 run. The process slot's row will show no previous
+version, because the 2026 bundle was never recorded: this entry is the
+record that it replaced `combo_v2_process.2026.eab69a50`.
+
+**Limits of the data the selection ran on** (in the research report):
+survivors-only universe as before; the 28 names that left between April
+and December end in March in the panel, several of them taken over at a
+premium; one fetch from one source; the third pick leads the fourth by
+0.023 of Sharpe, and the rule asks for no margin.
+
+### 2. Where a test's scored window starts
+
+**What was wrong.** `compute_tracking` kept the equity points whose UTC
+date was on or after `forward_test_start`. Alpaca stamps a daily close
+at 20:00 New York — already the next day in UTC. A test that started
+Tuesday to Friday was therefore scored from the close before its first
+day, as intended. A test that started on a Monday lost its Friday
+baseline (UTC date Saturday) and was scored from the start day's own
+close: its first trading day was missing. The primary started Monday
+2026-07-20 (+0.14% that day), the process slot Monday 2026-07-27, in
+cash until its first rebalance that morning and −6.04% by the close.
+
+**What changed.** `core/tracking.window_points`: the window is the last
+close BEFORE the start date plus everything from the start date on, and
+a close belongs to its New York session date. The same rule selects the
+SPY window, and `/api/tracking` now asks for SPY bars from ten days
+before the start so that close is there. `as_of` and the path dates are
+session dates (they read one day ahead). Every caller goes through
+`compute_tracking`: tracking, the protocol scoreboards, the relative
+legs (both slots from the same close), the run report.
+
+| at the official 2026-12-30 close, corrected series | primary | X | process |
+|---|---|---|---|
+| start day | Mon 07-20 | Tue 07-21 | Mon 07-27 |
+| measured from the close of | 07-17 | 07-20 | 07-24 |
+| cumulative, new rule | −12.32% | −16.18% | −5.47% |
+| cumulative, old rule | −12.44% | −16.18% | +0.61% |
+| geometric per month, new rule | −2.37% | −3.20% | −1.07% |
+| max drawdown (unchanged) | −33.81% | −33.59% | −35.93% |
+
+What this does to the pre-registered legs: nothing for the drawdown
+legs and kill bars. P12-GEO of the process slot (≥ 1.65%/mo at twelve
+months) is now read against −1.07%/mo instead of +0.12%/mo. The
+primary's return legs move by a tenth of a point of cumulative return
+(−2.37%/mo instead of −2.42%/mo); Candidate X's do not move. The
+criteria, thresholds and checkpoints are as bound.
+
+Not changed: the account-inception windows of the performance cards
+(`_compute_performance`), the equity ledger, the stop-loss scanner
+(`core/risk.py`, `core/state.py` byte-identical).
+
+### Verification before the deploy
+
+704 tests on Python 3.13, 703 + the one known environmental failure on
+3.11 with the container's library versions. New: `tests/
+test_scored_window.py` (Monday start, the other weekdays unchanged
+against the old reading, holiday week, winter time, half day, SPY window,
+unsorted and empty input), `tests/test_bundle_swap.py` (record once per
+version, swap, damaged history, cap, the three real bundles, both runner
+paths), the SPY fetch start in `tests/test_equity_ledger.py`; pinned
+real-account figures updated to the new rule (−12.00% and −5.49% at the
+2026-12-29 close).
+
+The check of this deploy on the running bot is written into this file
+with its next change; a push for the record alone would restart the bot.
+Expected at the 2027-01-04 run: one `[BUNDLE]` line per slot, no
+rebalance in any slot (due 01-06 / 01-07 / 01-26), the 2026-12-31 close
+stored as clean.

@@ -105,7 +105,17 @@
       "date": "2026-12-31",
       "label": "Process slot: first live annual re-selection (process_spec_v2.json, research repo: select at Dec-31, trade 2027). After the Dec 31 close, with price data through that date: wf_select.py --spec results/v7/wf/process_spec_v2.json --cutoff 2026-12-31, then scripts/build_variant.py --variant process and deploy the new bundle. The bot never re-selects by itself; until this is done the slot keeps trading the 2026 bootstrap picks.",
       "kind": "decision",
-      "severity": "high"
+      "severity": "high",
+      "resolved": true,
+      "resolution": "2027-01-01: done. Same three picks as 2026 (dual_momentum_vol 1.0546, xs_momentum_top30 0.9713, xs_momentum_12_1 0.9209; fourth xs_momentum_multi 0.8980), so nothing trades differently. Selection sealed in the research repo (results/v7/wf/selections/selection_2027.json, file sha256 3cef1be7..., commit 5dba58b), made on an append-only extension of the frozen panel to 2026-12-31 (rule and two addenda committed before any score). Bundle combo_v2_process.2027.3cef1be7 deployed 2027-01-01, inside the 10-trading-day window of P_SWAP. OPS_LOG 2027-01-01."
+    },
+    {
+      "date": "2027-01-01",
+      "label": "Scoreboard: measure each test from the close BEFORE its first trading day? Read by UTC date, a test that started on a Monday was scored from that day's own close - the process slot (started Mon 2026-07-27, -6.04% that day) read +0.6% where the account is -5.5% from its true start",
+      "kind": "decision",
+      "severity": "high",
+      "resolved": true,
+      "resolution": "2027-01-01: owner approved. core/tracking.py window_points(): the window starts at the last close before the start date, a close belongs to its New York session. Process slot -5.49% (was +0.59%) and primary -12.00% (was -12.12%) at the 2026-12-29 close; Candidate X unchanged; no max drawdown changes. Protocol files untouched. OPS_LOG 2027-01-01."
     },
     {
       "date": "2027-01-20",
@@ -141,6 +151,12 @@
       "date": "2027-07-27",
       "label": "PROCESS 12-MONTH VERDICT \u2014 protocol_process.json (P12-GEO >= 1.65%/mo, P12-REL-PRIMARY)",
       "kind": "verdict",
+      "severity": "high"
+    },
+    {
+      "date": "2027-12-31",
+      "label": "Process slot: annual re-selection for 2028 (P_SWAP, 10 trading days). After the Dec 31 close: extend the research panel first (panel_extend.py with a NEW dated rule file written before the fetch - the 2026 rule and its two addenda are the template), then WF_PANEL_FILE=<extended panel> wf_select.py --spec results/v7/wf/process_spec_v2.json --cutoff 2027-12-31, then scripts/build_variant.py --variant process --selection-json <selection_2028.json> --reference-json scripts/process_reference.json, tests, deploy outside market hours. A pick without a ported sleeve (only four are ported) needs porting and a parity test first.",
+      "kind": "decision",
       "severity": "high"
     }
   ]
