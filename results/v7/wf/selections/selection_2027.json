@@ -1,0 +1,218 @@
+{
+  "kind": "wf_process_v2_selection",
+  "spec_version": 2,
+  "spec_sha256": "162bdb25590d8d77ec7c160d121b4c5a1e820dd44b44d0dab0c5ed53f491255d",
+  "selection_year": 2027,
+  "cutoff": "2026-12-31",
+  "k": 3,
+  "blend": "equal",
+  "metric": "sharpe under next_open tc5 margin600 at 1x on all history to date",
+  "leverage": 2.0,
+  "picks": [
+    "dual_momentum_vol",
+    "xs_momentum_top30",
+    "xs_momentum_12_1"
+  ],
+  "picks_sharpe_at_selection": {
+    "dual_momentum_vol": 1.054643110683265,
+    "xs_momentum_top30": 0.9713282945806493,
+    "xs_momentum_12_1": 0.9208938229696744
+  },
+  "pool_scores": [
+    {
+      "rank": 1,
+      "name": "dual_momentum_vol",
+      "sharpe_at_selection": 1.054643110683265,
+      "calmar_at_selection": 0.8143161653240293,
+      "geo_at_selection": 0.02289358533305985,
+      "maxdd_at_selection": -0.3832608999073688
+    },
+    {
+      "rank": 2,
+      "name": "xs_momentum_top30",
+      "sharpe_at_selection": 0.9713282945806493,
+      "calmar_at_selection": 0.6729121589616471,
+      "geo_at_selection": 0.024103141264018024,
+      "maxdd_at_selection": -0.4916473894831228
+    },
+    {
+      "rank": 3,
+      "name": "xs_momentum_12_1",
+      "sharpe_at_selection": 0.9208938229696744,
+      "calmar_at_selection": 0.6367955932097364,
+      "geo_at_selection": 0.020709543168180522,
+      "maxdd_at_selection": -0.4379256531581448
+    },
+    {
+      "rank": 4,
+      "name": "xs_momentum_multi",
+      "sharpe_at_selection": 0.8980420315529452,
+      "calmar_at_selection": 0.694804856734105,
+      "geo_at_selection": 0.018148023542808644,
+      "maxdd_at_selection": -0.34669255811089494
+    },
+    {
+      "rank": 5,
+      "name": "adaptive_voltarget_momentum",
+      "sharpe_at_selection": 0.8830416700908583,
+      "calmar_at_selection": 0.5990270126969709,
+      "geo_at_selection": 0.0171702217464742,
+      "maxdd_at_selection": -0.37837765278789326
+    },
+    {
+      "rank": 6,
+      "name": "xs_momentum_fast",
+      "sharpe_at_selection": 0.879551210971124,
+      "calmar_at_selection": 0.6495049240271897,
+      "geo_at_selection": 0.01965126050463617,
+      "maxdd_at_selection": -0.4049980125657229
+    },
+    {
+      "rank": 7,
+      "name": "acceleration_momentum",
+      "sharpe_at_selection": 0.8097335036784947,
+      "calmar_at_selection": 0.36745774918056406,
+      "geo_at_selection": 0.012337621901023166,
+      "maxdd_at_selection": -0.43140371153934587
+    },
+    {
+      "rank": 8,
+      "name": "donchian_breakout",
+      "sharpe_at_selection": 0.7853093785408919,
+      "calmar_at_selection": 0.45497017010163643,
+      "geo_at_selection": 0.00880971903652017,
+      "maxdd_at_selection": -0.24395535536760937
+    },
+    {
+      "rank": 9,
+      "name": "xs_momentum_fast_top10",
+      "sharpe_at_selection": 0.7733739532160004,
+      "calmar_at_selection": 0.561407636166683,
+      "geo_at_selection": 0.019425529248072504,
+      "maxdd_at_selection": -0.462581719593798
+    },
+    {
+      "rank": 10,
+      "name": "xs_momentum_concentrated",
+      "sharpe_at_selection": 0.7548307874957081,
+      "calmar_at_selection": 0.45545743081609713,
+      "geo_at_selection": 0.013558928003948756,
+      "maxdd_at_selection": -0.3851213393009749
+    },
+    {
+      "rank": 11,
+      "name": "low_vol_quality",
+      "sharpe_at_selection": 0.7474297001417853,
+      "calmar_at_selection": 0.27085073037368906,
+      "geo_at_selection": 0.005126824164747523,
+      "maxdd_at_selection": -0.23365876227573745
+    },
+    {
+      "rank": 12,
+      "name": "mean_reversion_5d",
+      "sharpe_at_selection": 0.741530770631923,
+      "calmar_at_selection": 0.3302812010770257,
+      "geo_at_selection": 0.016345240919442006,
+      "maxdd_at_selection": -0.6502728568123506
+    },
+    {
+      "rank": 13,
+      "name": "momentum_quality_blend",
+      "sharpe_at_selection": 0.7375863175175195,
+      "calmar_at_selection": 0.3451080130752087,
+      "geo_at_selection": 0.010791455321569554,
+      "maxdd_at_selection": -0.3983298911167904
+    },
+    {
+      "rank": 14,
+      "name": "risk_parity_etf",
+      "sharpe_at_selection": 0.7163781137074176,
+      "calmar_at_selection": 0.29086244656236837,
+      "geo_at_selection": 0.004768643172932352,
+      "maxdd_at_selection": -0.2019809378396623
+    },
+    {
+      "rank": 15,
+      "name": "multifactor_mvr",
+      "sharpe_at_selection": 0.7002340063970537,
+      "calmar_at_selection": 0.2712984256879833,
+      "geo_at_selection": 0.009056639780004927,
+      "maxdd_at_selection": -0.42115977236375235
+    },
+    {
+      "rank": 16,
+      "name": "sector_momentum_rotation",
+      "sharpe_at_selection": 0.648322473273468,
+      "calmar_at_selection": 0.33351101575877556,
+      "geo_at_selection": 0.008328721964103947,
+      "maxdd_at_selection": -0.3137900649662255
+    },
+    {
+      "rank": 17,
+      "name": "sector_rotation",
+      "sharpe_at_selection": 0.6451108144851421,
+      "calmar_at_selection": 0.29513199009594393,
+      "geo_at_selection": 0.007914325823552337,
+      "maxdd_at_selection": -0.3361782264849149
+    },
+    {
+      "rank": 18,
+      "name": "ts_momentum_multiasset",
+      "sharpe_at_selection": 0.6084293354356172,
+      "calmar_at_selection": 0.32504766428480397,
+      "geo_at_selection": 0.0032141071225728624,
+      "maxdd_at_selection": -0.1207775338475312
+    },
+    {
+      "rank": 19,
+      "name": "calendar_tom",
+      "sharpe_at_selection": 0.4906404420077679,
+      "calmar_at_selection": 0.2149260907336062,
+      "geo_at_selection": 0.0052800578557126165,
+      "maxdd_at_selection": -0.30351588021266596
+    },
+    {
+      "rank": 20,
+      "name": "vix_gated_trend",
+      "sharpe_at_selection": 0.40212543204365914,
+      "calmar_at_selection": 0.14127397825301732,
+      "geo_at_selection": 0.005300146183041976,
+      "maxdd_at_selection": -0.46355986348417766
+    },
+    {
+      "rank": 21,
+      "name": "trend_following",
+      "sharpe_at_selection": 0.3872777219243313,
+      "calmar_at_selection": 0.11758065798724456,
+      "geo_at_selection": 0.005478723051026924,
+      "maxdd_at_selection": -0.5763055748711865
+    }
+  ],
+  "scores_source": {
+    "mode": "computed",
+    "ledger_family": "wf_score_v2",
+    "file": "results/v7/wf/scores_v2.csv",
+    "file_sha256": "ef5b481e6f164ecb7e0d056e2c1cd456dc9c717a73e01111686a48f57f140450"
+  },
+  "data_revision": {
+    "data_cache_pkl": {
+      "path": "data_cache_2026-12-31.pkl",
+      "sha256": "13bd66e3edd9f35a313d2fe58fd19b28d4e5ded31572eeb519b6375fce14a952"
+    },
+    "strategies_code_hash": "d96673b28e",
+    "note": "data_cache.pkl is the frozen input panel for all wf scoring; strategies_code_hash (sha1 of strategies.py/strategies_v2.py/ensemble.py) keys the weight cache \u2014 a different hash at the next selection means strategy code changed and the equivalence audit must be re-checked; this selection ran on an append-only extension of that panel (history bit-identical, later bars spliced per ticker \u2014 see the extension manifest and its rule)",
+    "extends": {
+      "path": "data_cache.pkl",
+      "sha256": "53d148f19121fcbfd44c82ed52b7bbb2df9569f8de89554196a592e5e828e5c0",
+      "last_date": "2026-03-27"
+    },
+    "extension_manifest": {
+      "path": "results/v7/wf/panel_extension_2026-12-31.manifest.json",
+      "sha256": "3fa1c85539efa4aafc5ea71c221f8d3aa0f1a334111dbb26d7d270ddb78a3673",
+      "rule": "results/v7/wf/PANEL_EXTENSION_2026-12-31_PREREG.md",
+      "last_session": "2026-12-31"
+    }
+  },
+  "created_at": "2027-01-01T18:24:17",
+  "sha256": "e64ca686628a64fa665ee40402fda5880fb0882c21c36fd7fe93422c4ae8e774"
+}
