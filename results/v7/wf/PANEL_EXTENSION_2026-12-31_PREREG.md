@@ -1,0 +1,114 @@
+# Panel extension for the 2027 selection — rule fixed BEFORE any scoring
+
+Written 2027-01-01, before a single bar is fetched and before any score
+for the 2027 leg exists. Committed on its own so the order is provable.
+
+## Why this is needed
+
+`process_spec_v2.json` (sha `162bdb25…`) scores every pool name on "all
+history to date" at the Dec-31 cutoff. The frozen input panel
+`data_cache.pkl` (sha256 `53d148f1…e5c0`) ends on 2026-03-27. Run as it
+stands, the 2026-12-31 selection would silently ignore the last nine
+months. The spec says nothing about how the panel reaches the cutoff; the
+selection file only records which panel was used. This note fixes the
+one procedure that will be used. Nothing in the spec changes: same pool,
+same metric, same engine settings, k=3, equal blend, leverage 2.0.
+
+## Rule: append only, history frozen
+
+1. **History is not touched.** Every value of the frozen panel (five
+   fields, 1,040 tickers, 22 macro series, 2016-04-01..2026-03-27) stays
+   bit-identical in the extended panel. Checked with an exact comparison
+   before scoring; a single differing cell stops the run.
+2. **Universe is not touched.** Exactly the frozen panel's 1,040 tickers
+   and 22 macro series. No name is added. The sector map is reused as is.
+3. **Source.** Yahoo via yfinance, `auto_adjust=True`, daily bars — the
+   source and setting the frozen bars were downloaded with (2026-03-28,
+   Trading bot 6 `scripts/download_yfinance.py`). Macro symbols as there
+   (`VIX` = `^VIX`, `SP500` = `^GSPC`). Fetch window 2026-02-02 to
+   2026-12-31, in batches of 50; symbols that return nothing are retried
+   singly, up to three passes.
+4. **Splice.** Adjusted prices fetched today differ from the frozen ones
+   by a constant factor per ticker (dividends and splits after March).
+   For each ticker: take its last 10 frozen bars that also exist in the
+   fetch (at least 5 required); price factor `f` = median of
+   frozen close / fetched close over them; volume factor `g` = median of
+   frozen volume / fetched volume over those of them where both are
+   positive (`g` = 1 when there are fewer than 3). Appended bars are the
+   fetched bars dated after 2026-03-27, with open/high/low/close × `f`
+   and volume × `g`.
+5. **Splice gate.** If any of those ratios differs from `f` by more than
+   0.2%, or there are fewer than 5 common bars, the ticker is NOT
+   extended: its series ends where the frozen panel ends. No manual
+   repair, no substitute symbol, no renamed-ticker mapping.
+6. **Names that stop trading.** A ticker whose fetched bars end before
+   2026-12-31 keeps what exists and is empty afterwards. No terminal
+   return is invented. The engine's default applies (a held position
+   earns zero from its last bar until the strategy's next rebalance drops
+   it).
+7. **Outlier rule, point in time.** The frozen panel was built with the
+   loader's full-window rule (a single |daily close-to-close return|
+   above 80% removes the ticker altogether). Applying that to new bars
+   would delete names from the past, so for appended bars the loader's
+   point-in-time variant is used: the series is cut before the first
+   appended bar that moves more than 80% from the previous close.
+8. **Calendar.** Appended dates are the sessions present in the fetched
+   SPY series after 2026-03-27 and up to 2026-12-31.
+9. **Macro series** are spliced the same way on their close. A macro
+   series that fails the gate or does not reach 2026-12-31 stops the run.
+10. **Stop condition.** If more than 31 tickers (3% of 1,040) are left
+    unextended by rule 5, the run stops before scoring and the cause is
+    examined. Any change to this rule is a dated addendum to this file,
+    committed before scoring.
+
+## Code changes that go with it (no change to any strategy)
+
+- `panel_extend.py` (new): fetch, splice, checks, manifest, writes
+  `data_cache_2026-12-31.pkl` next to the frozen file. The frozen file is
+  never opened for writing.
+- `exp_lib.py`: the panel file can be named through the environment
+  variable `WF_PANEL_FILE`; unset, behaviour is unchanged. Weight frames
+  built on a non-default panel are cached in their own folder keyed by
+  the panel's sha256, so a frame built on the frozen panel can never be
+  served for the extended one.
+- `wf_select.py`: records the panel actually used, the frozen panel it
+  extends and the extension manifest; refuses to select when the panel
+  ends more than four days before the cutoff.
+- `strategies.py`, `strategies_v2.py`, `ensemble.py`: untouched. Their
+  hash must still be `d96673b28e`, the one sealed in `selection_2026.json`.
+
+## Checks before scoring (none of them looks at a score)
+
+- Exact identity of the history (rule 1).
+- Counts: extended to 2026-12-31, ended early, unextended and why, cut by
+  the outlier rule; spread of `f` and `g`.
+- Sanity of the appended window: the extended SPY, QQQ and IWM closes of
+  2026-12-30, taken back to quoted prices, against the closes the live
+  bot logged from its own download on 2026-12-31 (729.61 / 669.63 /
+  262.45); equal-weight universe return against IWM over the window.
+- Weight frames of all 21 pool names built on the extended panel equal
+  the frames cached from the frozen panel on every decision date up to
+  2026-03-27 (tolerance 1e-10, the spec's own). A difference means the
+  extension changed the past and stops the run.
+
+## Then, once
+
+`WF_PANEL_FILE=data_cache_2026-12-31.pkl python wf_select.py --spec
+results/v7/wf/process_spec_v2.json --cutoff 2026-12-31`. Scores are
+ledgered under `wf_score_v2`. `selection_2027.json` is written once and
+never rewritten; `wf_select.py` refuses a second run.
+
+## Known limits, accepted
+
+- The universe stays the survivors-only snapshot of March 2026. Names
+  that entered the index since are absent; names Yahoo no longer serves
+  end in March instead of on their real last day (typically missing an
+  acquisition premium).
+- Renamed tickers are treated as ended.
+- Appended prices carry reinvested dividends on the frozen basis, so
+  they differ from quoted prices by the dividend factor. Returns are the
+  adjusted returns; every pool strategy works on returns, rolling highs
+  and ranks of one consistent series.
+- Yahoo's data for the appended window is a single fetch on 2027-01-01.
+  The raw fetch and its sha256 are kept locally; data files are not
+  committed (repo convention), the manifest is.
