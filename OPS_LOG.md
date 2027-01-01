@@ -1289,3 +1289,134 @@ buys, all filled, none failed; primary held; process ungated); no order
 for TECH; no ERROR line in any log; process slot on marketable-limit;
 /ready green with the three intended notes. With the old baseline Tier 1
 would have needed a true one-day loss of 19.9% / 21.0% / 27.5%.
+
+## 2026-12-31 (after the close) — Check of the 12-30 evening deploy on the running bot; the broker booked the TECH merger on 12-30
+
+No code or configuration change in this entry. It is the record promised
+in the entry above: the verification of commit `24f79ea` on the running
+bot, including the first close the bot measured by itself. Everything
+below was read through public routes, `/ready`, `/health`, the service
+logs and in-container read-only probes (GET requests and file reads,
+`persist=False`); nothing was written to the bot or its volume.
+
+**Result.** The corrected series is right on all three accounts, no
+warning line is open, and no kill bar reads as breached. One thing
+happened that the entry above did not expect: the broker booked the TECH
+cash merger dated 2026-12-30, so the 12-30 close was already complete in
+the broker's own figures and the bot, correctly, added nothing to it.
+
+**Right after the deploy (2026-12-30, 20:20–20:22 ET).** Pushed 20:16 ET;
+new process up 20:19:45 ET. Public 1M windows corrected (last close
+$67,830.21 / $84,122.30 / $91,077.23 with the broker's $59,056.12 /
+$72,207.31 / $71,785.64 alongside), 18 closes applied from the reviewed
+file, notes present, no problems. `/ready` ready, 0 problems, the three
+intended notes about the non-tradable position, no series line. In the
+container: `equity_corrections.json` sha256 equal to the manifest pin,
+manifest frozen 2026-12-30, code hashes equal to the commit
+(`core/risk.py` and `core/state.py` unchanged from `ef6f937`), ledger
+files written by the dashboard itself (20 sessions 12-01..12-29: 2
+clean, 18 omitted, 12-29 carrying the morning check's finding).
+Corrected max drawdown −33.81% / −33.59% / −35.93% and cumulative
+−12.12% / −15.88% / +0.59%, against −43.24 / −43.76 / −49.86 and
+−23.48 / −27.79 / −20.72 on the broker's series. 89 log lines after the
+restart, no ERROR or Traceback.
+
+**What the broker did.** Account activities of type `MA` / `CMA`
+("Cash Merger $73 per share"), dated 2026-12-30, in all three accounts:
+
+| | primary | X | process |
+|---|---|---|---|
+| shares removed | 120.20951968 | 163.241377968 | 264.304556684 |
+| cash credited | $8,775.29 | $11,916.62 | $19,294.23 |
+| more than the position's last value at $72.99 | $1.20 | $1.63 | $2.64 |
+
+The booking was not there at 19:42 ET on 12-30 (closing marks read then)
+and was there before the overnight roll — 28 days after the deal's
+effective date. No TECH position is left in any account; the asset stays
+`inactive`. The money was always part of the true account value; what
+changed is that it is cash now (a smaller margin loan) and that the
+broker's own figures count it again.
+
+**What that did to the figures (read 10:26 ET and again 19:46 ET).**
+- Daily close of 12-30, published with the overnight roll: $67,580.97 /
+  $83,821.28 / $91,100.96 — within $22.10 / $23.45 / $25.53 of the 16:00
+  mark, so the ledger stored the close as `clean` and nothing was added.
+  The value is $23–$28 above what the entry above predicted for the true
+  close ($67,557.67 / $83,796.20 / $91,072.79): the cent per share plus
+  the move between 16:00 and the 20:00 stamp.
+- The broker's raw series therefore jumps +14.44% / +16.08% / +26.91% on
+  12-30 (the omission ending). The corrected series moves −0.37% / −0.36%
+  / +0.03% that day, and every view reads that: the 1W windows show a day
+  result of −$249.24 / −$301.02 / +$23.73, the performance cards a 1d
+  return of −0.37% / −0.36% / +0.03%.
+- The 18 closes 2026-12-03..12-29 are still left out in the broker's
+  history, unchanged to the cent, and stay corrected from the reviewed
+  file (`file: 18`, nothing unused, nothing restated). The correction is
+  permanent for the drawdown figures: the raw series keeps a worst
+  drawdown of −43.24% / −43.76% / −49.86% for good, past XK1 and PK1,
+  although the money was never gone.
+- First-tick stop-loss check of 12-31 (09:30:45 ET): `consistent`, no
+  non-tradable position, nothing added, gap −$2.77 / +$2.36 / −$2.68;
+  baselines are the broker's previous close again ($67,580.97 /
+  $83,821.28 / $91,100.96; Tier 1 at $62,174 / $77,116 / $83,813). The
+  ledger took that check as the verdict on the 12-30 close
+  (`checked: {}`).
+- `/ready`: ready, 0 problems, 0 warnings — the three notes about the
+  non-tradable position ended by themselves.
+- The note under the scoreboards now reads in the past tense: "Account
+  value included $8,774 that the broker's daily history left out (TECH;
+  sessions 2026-12-03 to 2026-12-29)."
+
+| official close 2026-12-30 | primary | X | process |
+|---|---|---|---|
+| account value (broker = corrected) | $67,580.97 | $83,821.28 | $91,100.96 |
+| cumulative, as scored | −12.44% | −16.18% | +0.61% |
+| max drawdown, corrected | −33.81% | −33.59% | −35.93% |
+| max drawdown, broker's series | −43.24% | −43.76% | −49.86% |
+| below its peak now | −27.36% | −28.50% | −21.76% |
+| kill bar | K1 −45 | XK1 −40 | PK1 −45 |
+
+Ledger on the volume: 21 sessions 12-01..12-30 per slot (3 clean, 18
+omitted). Invariants at 09:35 ET: 36 of 36 pass, the pinned file
+included. Code hashes as deployed.
+
+**What this check did and did not exercise.** Exercised in production:
+a close measured by the bot against its closing mark and found complete;
+the morning check read as the verdict on that close; the 18 reviewed
+closes; the change from "left out" to "complete" without a false line
+and without a jump in any view. NOT exercised in production: the bot
+putting a left-out position back from its own measurement — the broker
+ended the omission first. That branch stays covered by the replay on the
+18 real closes (measuring alone reproduces the reviewed file) and by the
+tests, not by a live close.
+
+**One measured fact to add to the entry above.** Closing marks are not
+strictly fixed: the booking re-marked the whole of 12-30 by the cent per
+share (16:00 and 13:00 marks each +$1.20 / +$1.63 / +$2.64 against the
+read at 19:42 ET on 12-30; the other 39 closing marks per account
+identical). Far inside the clean band, so nothing depends on it; a
+corporate action booked late could move a day's marks by more, which is
+what the stored first reading and the "mark changed" line are for.
+
+**Session of 2026-12-31.** Logs from 09:20 ET to 19:47 ET (3,917 lines):
+no ERROR, no Traceback, no failed request; one known WARNING (the
+Nasdaq-100 constituents table changed layout — the S&P 500 list covers
+the universe). 09:35 run: success; no rebalance due in any slot (17 /
+16 / 3 weekdays of 21 since 12-08 / 12-09 / 12-28; next due 2027-01-06 /
+01-07 / 01-26); gate pass inside its band (primary applied 0.9877
+against target 1.0000, X 0.9267 against 0.9213), so no order was sent
+in any account all day (0 orders at the broker); no stop event.
+16:00 marks: $66,367.66 / $82,469.01 / $89,607.01, a day of −1.80% /
+−1.61% / −1.64%; the official close appears with the overnight roll and
+should be stored as `clean`.
+
+**Seen on the way, not changed.** The run log's "Skipping - last
+rebalance 22d ago, next in -1d" counts calendar days; the rule itself
+(`should_rebalance`) counts weekdays, 17 of 21 that morning. Wording
+only.
+
+**Still the owner's to decide.** Where the scored window starts (process
+slot: −5.5% from its true start against +0.6% as scored; entry above);
+the process slot's annual re-selection, due now (calendar 2026-12-31;
+the slot's next rebalance is 2027-01-26); Norgate; the sizing rule that
+made TECH the largest weight in every book.
