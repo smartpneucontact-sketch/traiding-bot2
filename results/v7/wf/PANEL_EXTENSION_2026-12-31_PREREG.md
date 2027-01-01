@@ -179,3 +179,49 @@ applied to the rebuilt panel.
 - The frozen panel therefore books those late-March dividends as price
   losses on their ex-dates (0.1%–1.7%, one day, 29 series plus smaller
   ones). That is a property of the frozen record and stays.
+
+---
+
+## Addendum 2 — 2027-01-01, before any scoring
+
+The panel was rebuilt under addendum 1 and passed rules 1, 9 and 10:
+192 sessions appended (2026-03-30..2026-12-31); 1,011 tickers extended
+to the last session, 1 cut by rule 7 (MRNA, a real +177% day on
+2026-08-19), 28 unextended (13 not served, 15 one stray bar); all 22
+macro series extended; 52 series chain-linked across a late-March
+dividend; extended panel sha256 `13bd66e3…a952`. Quoted SPY / QQQ / IWM
+closes of 2026-12-30 recovered from the extended panel equal the bot's
+logged closes to the cent. Still no score exists.
+
+### Result of the weight-frame check
+
+20 of the 21 pool names: the frame built on the extended panel equals
+the frame cached from the frozen panel on every decision date up to
+2026-03-27, exactly (largest difference 0). That also shows the
+integer-to-float storage of volume changes nothing.
+
+One name differs, on two dates: `calendar_tom`, 2026-03-25 and
+2026-03-26. By the wording above that stops the run, so the cause was
+examined before going on. `calendar_tom` holds on "the last 3 trading
+days of each month", taken from the dates present in the panel. The
+frozen panel ends on 2026-03-27, so it took 03-25, 03-26 and 03-27 for
+March's last three days. March's real last three sessions are 03-27,
+03-30 and 03-31, which is what the extended panel gives. The frozen
+frame's two days are an artifact of where that panel stops; the
+extended frame is the strategy as defined. The extension did not change
+the past — no price before 2026-03-28 differs (rule 1).
+
+The extended panel ends on 2026-12-31, which is a month end, so the
+same artifact does not exist at the cutoff.
+
+### What follows
+
+- The check's pass condition is stated precisely: exact equality on
+  every decision date up to 2026-03-27 for all 21 names, except
+  `calendar_tom` on 2026-03-25 and 2026-03-26, where the frozen frame
+  is the artifact. Met.
+- Scoring uses the extended-panel frames for all 21 names, as planned.
+  No rule changes. `calendar_tom` ranked 14th of 21 in the 2026 leg
+  (Sharpe 0.74 against 1.02 for the third pick).
+- For the record, not acted on: the frozen evaluation therefore carries
+  the same end-of-panel artifact in `calendar_tom`'s last two days.
