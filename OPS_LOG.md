@@ -1545,8 +1545,39 @@ paths), the SPY fetch start in `tests/test_equity_ledger.py`; pinned
 real-account figures updated to the new rule (−12.00% and −5.49% at the
 2026-12-29 close).
 
-The check of this deploy on the running bot is written into this file
-with its next change; a push for the record alone would restart the bot.
+### Check on the running bot (2027-01-01, 18:38 ET, read-only)
+
+Pushed 18:36 ET (`a9ed932`, `902c6bd`, `c43d221`); new process up
+18:36:59 ET, no ERROR or Traceback in its log, `/ready` ready with no
+problem and no warning. In the container: every deployed file's hash
+equals the commit's; `core/risk.py`, `core/state.py` and
+`core/equity_ledger.py` unchanged; the three protocol files unchanged
+and each slot's bound hash still matching; the process bundle is
+`combo_v2_process.2027.3cef1be7` (sha256 `04bc1689…`); the corrections
+file matches its pin; the last invariant sweep (09:35 that morning)
+passed 36 of 36.
+
+The broker had published the 2026-12-31 close ($66,364.56 / $82,471.65
+/ $89,603.31); the ledger stored it as clean, within $4 of the closing
+marks. Scored by the deployed code at that close:
+
+| official close 2026-12-31 | primary | X | process |
+|---|---|---|---|
+| measured from | $77,077.52 (07-17) | $100,000.00 (07-20) | $96,367.71 (07-24) |
+| cumulative | −13.90% | −17.53% | −7.02% |
+| geometric per month | −2.67% | −3.46% | −1.37% |
+| max drawdown | −33.81% | −33.59% | −35.93% |
+| below its peak | −28.66% | −29.65% | −23.04% |
+
+Path dates begin 2026-07-17 / 07-20 / 07-24 and `as_of` reads
+2026-12-31. No slot state holds a `bundle_history` yet; the rows are
+written at the 2027-01-04 run.
+
+One correction the same evening, found in that check: Candidate X's
+provenance has a `selection` entry of another kind (its decision rule,
+no picks), which would have left a block of nulls in X's row. The block
+is now written only for a bundle that has picks. Deployed with this
+paragraph; the process and primary rows are unaffected.
+
 Expected at the 2027-01-04 run: one `[BUNDLE]` line per slot, no
-rebalance in any slot (due 01-06 / 01-07 / 01-26), the 2026-12-31 close
-stored as clean.
+rebalance in any slot (due 01-06 / 01-07 / 01-26).

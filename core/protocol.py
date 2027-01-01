@@ -163,7 +163,10 @@ def note_bundle_version(state: dict, bundle: dict,
         }
         prov = bundle.get("provenance")
         sel = prov.get("selection") if isinstance(prov, dict) else None
-        if isinstance(sel, dict):
+        # Only a bundle built from a selection of picks (the process slot)
+        # gets the block; Candidate X's provenance has a `selection` entry
+        # of another kind, with no picks.
+        if isinstance(sel, dict) and sel.get("picks"):
             row["selection"] = {
                 "year": sel.get("year"),
                 "cutoff": sel.get("cutoff"),

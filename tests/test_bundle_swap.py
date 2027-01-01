@@ -117,7 +117,19 @@ def test_the_committed_process_bundle_records_its_selection():
     assert row["selection"]["picks"] == ["dual_momentum_vol", "xs_momentum_top30", "xs_momentum_12_1"]
     for slot in ("combo_v2", "combo_v2_exp"):                 # the other slots record a version too
         other = runner_mod.load_model_bundle(ROOT / "model" / slot / "model.pkl")
-        assert note_bundle_version({}, other, "2027-01-04")["version"] == other["version"]
+        row = note_bundle_version({}, other, "2027-01-04")
+        assert row["version"] == other["version"]
+        assert "selection" not in row                         # no picks, no empty block
+
+
+def test_a_selection_entry_without_picks_is_not_a_selection():
+    """Candidate X's provenance has a `selection` entry of another kind;
+    it must not leave a block of nulls in the row."""
+    b = bundle("combo_v2_exp.1_asm_bst_btf1")
+    b["provenance"]["selection"] = {"rule": "DECISION_RULE.md", "picks": []}
+    assert "selection" not in note_bundle_version({}, b, "2027-01-04")
+    b["provenance"]["selection"] = {"rule": "DECISION_RULE.md"}
+    assert "selection" not in note_bundle_version({}, b, "2027-01-04")
 
 
 def _wire(monkeypatch, version):
