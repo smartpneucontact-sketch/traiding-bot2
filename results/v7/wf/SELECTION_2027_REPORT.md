@@ -80,3 +80,75 @@ the frozen panel's last date — addendum 2).
 - The three picks are separated from the fourth by 0.023 of Sharpe. A
   different data vendor could plausibly swap the third and fourth name.
   The rule does not ask for a margin, and none was applied.
+
+---
+
+## Added after the selection: what the process did in 2026
+
+Two single runs on the extended panel, made after the selection was
+sealed and with no bearing on it. Both are ledgered in
+`results/v7/trials/wf_process_ext.csv`. Engine settings as for the
+published process curve (next open, 5 bp, margin 600 bp, 2.0x).
+
+**1. The published process curve, continued to 2026-12-31** (the
+walk-forward picks of each leg, full 1,040-name universe):
+
+| | frozen panel (to 2026-03-27) | extended (to 2026-12-31) |
+|---|---|---|
+| geometric per month, 2019 on | 3.40% | 2.80% |
+| Sharpe, 2019 on | 1.03 | 0.86 |
+| max drawdown, 2019 on | −57.7% | −71.0% (trough November 2026) |
+
+2026 by month: +30.1, +25.5, −21.5, +52.9, +21.3, +1.1, **−42.0**, +5.7,
++16.4, **−25.2**, **−27.5**, +3.6 — a year of −3.8%, made of +23.7% to
+2026-03-27 and −22.2% after. The book was concentrated in
+semiconductor and AI-hardware names into July (MKSI, LRCX, MU, STX, WDC,
+AMD, GLW and the 3x ETF SOXL) and in refiners and tankers into
+November. All three picked sleeves show the same months; it is not one
+sleeve and not one name.
+
+**2. The same three picks built on S&P 500 names only** (496 of the
+panel's tickers, the index list of the July 2026 scrape) — a diagnostic,
+because that is the universe the live bot actually receives (see below):
+2026 by month +17.1, +12.7, −12.4, +47.3, +14.3, +14.6, −28.5, +7.7,
++9.9, −17.1, −18.9, +1.7; max drawdown within 2026 −52.9%.
+
+**Over the live process slot's own window** (close of 2026-07-24 to
+close of 2026-12-31):
+
+| | return |
+|---|---|
+| process curve, full research universe, 2x | −37.6% |
+| the three picks on S&P 500 names only, 2x | −22.7% |
+| live process account (corrected series) | −7.0% |
+
+Reading, with its limits:
+- The live account did not lose more than its strategy; the strategy
+  itself lost far more over these months. Month by month the account
+  followed run 2 closely through October (August +6.6% against +7.7%,
+  September +11.8% against +9.9%, October −22.1% against −17.1%) and
+  then parted from it in the account's favour: November +0.2% against
+  −18.9%, December +10.3% against +1.7% (to the 12-29 close).
+- Why they parted is NOT established here. Candidates: the stop of
+  2026-10-30, which sold 76% of the book where 40% was intended (fixed
+  2026-12-30); rebalance dates (the live slot rebalanced on 10-28 and
+  11-27, the sleeves on their own 21-day grids); and TECH, the largest
+  weight of the live book in November and frozen from 2026-12-02. The
+  account's daily moves in November were about as large as in
+  September, so it was not simply sitting in cash. Two months of
+  difference in one account are not evidence of skill in the live layer.
+- The research universe and the traded universe are different things.
+  Between 36% and 53% of the backtested book's weight is in S&P 500
+  names; the rest is mid and small caps and leveraged ETFs. The live
+  bot's universe file has held 497–499 names every day since its record
+  began on 2026-08-31: its Nasdaq-100 and Russell-1000 lists come back
+  empty, so it trades the S&P 500 alone. The references on the
+  scoreboards (3.40%/mo process, 3.68%/mo primary) were measured on the
+  1,040-name universe.
+- Limits: one Yahoo fetch; 28 names end in March (TECH among them, so
+  no backtest here holds it in November); the S&P list is today's
+  members applied to five months; the picks in run 2 are fixed rather
+  than walked forward. Good to a few points, not to a decimal.
+- A 2x process with a −71% drawdown on its own history sits far beyond
+  the −45% kill bar of `protocol_process.json`; the −57.7% disclosed
+  there as accepted risk is no longer the worst on record.
