@@ -32,6 +32,10 @@ Usage (from the repo root, /opt/anaconda3/bin/python):
         --reference-json ref.json --sector-map-from data_cache.pkl
     python scripts/build_variant.py --variant process \
         --selection-json selection_2026.json --reference-json ref.json
+
+The process slot's reference is the walk-forward PROCESS curve, not any
+one year's picks, so it is the same for every annual build:
+scripts/process_reference.json (the block the 2026 bundle carries).
 """
 from __future__ import annotations
 
@@ -411,6 +415,21 @@ def _build_candidate_x(reference: dict, sector_map: dict) -> dict:
 REQUIRED_SELECTION_KEYS = ("picks", "spec_sha256")
 
 
+def _revision_shas(rev) -> dict | None:
+    """The hashes out of a selection file's `data_revision` block (panel,
+    the frozen panel it extends, extension manifest, strategy code)."""
+    if not isinstance(rev, dict):
+        return None
+    out = {}
+    for key in ("data_cache_pkl", "extends", "extension_manifest"):
+        blk = rev.get(key)
+        if isinstance(blk, dict) and blk.get("sha256"):
+            out[key] = {"path": blk.get("path"), "sha256": blk["sha256"]}
+    if rev.get("strategies_code_hash"):
+        out["strategies_code_hash"] = rev["strategies_code_hash"]
+    return out or None
+
+
 def _build_process(selection_json_path: str, reference: dict) -> dict:
     """Frozen builder for the process slot: equal blend of the year's
     selected sleeves, from research-side wf_select.py output.
@@ -429,7 +448,8 @@ def _build_process(selection_json_path: str, reference: dict) -> dict:
     if not p.exists():
         _die(f"--selection-json not found: {p}")
     raw = p.read_bytes()
-    sha8 = hashlib.sha256(raw).hexdigest()[:8]
+    sha_full = hashlib.sha256(raw).hexdigest()
+    sha8 = sha_full[:8]
     try:
         sel = json.loads(raw)
     except Exception as e:
@@ -500,13 +520,24 @@ def _build_process(selection_json_path: str, reference: dict) -> dict:
                                     "131fda1bd5e7cb54c773688503a0",
             "spec_sha256": sel["spec_sha256"],
         },
+        # Provenance only — nothing here feeds the construction. Since the
+        # 2027 build the full file sha256 and the selection's own seal are
+        # carried (P_SWAP: the swap logs "the selection sha256"), and the
+        # Sharpes / data revision are read under the keys wf_select.py
+        # really writes (picks_sharpe_at_selection, data_revision); the
+        # 2026 bundle has null in both because it looked for other names.
         "selection": {
             "file": str(p),
             "file_sha256_8": sha8,
+            "file_sha256": sha_full,
+            "seal_sha256": sel.get("sha256"),
             "year": year,
+            "cutoff": sel.get("cutoff"),
             "picks": picks,
-            "sharpes": sel.get("sharpes"),
-            "data_revision_shas": sel.get("data_revision_shas"),
+            "sharpes": (sel.get("sharpes")
+                        or sel.get("picks_sharpe_at_selection")),
+            "data_revision_shas": (sel.get("data_revision_shas")
+                                   or _revision_shas(sel.get("data_revision"))),
         },
         "disputed_components": None,
         "burned_val_disclosure": None,

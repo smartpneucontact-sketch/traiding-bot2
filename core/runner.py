@@ -231,6 +231,21 @@ def run_single_model(
     # UTC date) stays for the stop/cool-down ledger the scanner stamps.
     session_iso = _session_iso()
 
+    # P_SWAP bookkeeping (protocol_process.json): the first live run on a
+    # new bundle version writes one row to state["bundle_history"]. It
+    # goes to disk with this run's own merged save (rebalance, "no
+    # rebalance due", stop and cool-down paths all save); a run that
+    # aborts before saving records it on the next run instead. Cannot
+    # raise.
+    if stage == "main" and not dry_run:
+        from core.protocol import note_bundle_version
+        swap = note_bundle_version(state, model_bundle, session_iso)
+        if swap:
+            logger.info(
+                f"  [BUNDLE] {mc.name}: running {swap['version']}"
+                + (f" (was {swap['previous']})" if swap.get("previous") else
+                   " (first record)"))
+
     # Auction stage 2 — record opening-auction fills BEFORE any stop /
     # freeze / cool-down early return: the fills are facts regardless of
     # what the risk layer does next (review 2026-10-15).

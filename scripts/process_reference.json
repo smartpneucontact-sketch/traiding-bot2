@@ -1,0 +1,18 @@
+{
+  "source": "results/v7/wf/wf_results.csv row wf_process_2x (2019on window)",
+  "window": "2019-01-01..2026-03-27",
+  "engine": "engine_v2 next_open, tc=5bp, margin_bps_annual=600, cap 2.0",
+  "leverage_for_reference": 2.0,
+  "geo_monthly_return": 0.033977,
+  "mean_monthly_return": 0.041953,
+  "sharpe": 1.031274,
+  "max_drawdown": -0.577278,
+  "calmar": 0.854414,
+  "dsr": 0.800269,
+  "survivorship_bias": "universe is survivors-only; upper bound (see REPORT.md)",
+  "process_note": "reference is the WS3 walk-forward process curve, not a fixed config; live selections roll annually per process_spec_v2 (sha 162bdb25...)",
+  "family": "wf_process",
+  "source_ledger": "results/v7/trials/wf_process.csv (row wf_process_2x, full window; published stats on the >=2019-01-01 slice per spec)",
+  "tc_bps_per_side": 5,
+  "margin_bps_annual": 600
+}

@@ -124,6 +124,60 @@ def bind_forward_test_start(state: dict, model_name: str,
     state["protocol_sha256"] = sha
     return True
 
+# ── Bundle swaps (P_SWAP) ────────────────────────────────────────────────
+# protocol_process.json, P_SWAP: "The selection sha256 and bundle version
+# are logged in the slot's state/history at the swap." Nothing did that
+# until the first live re-selection (2027-01-01). The record lives in its
+# own state key — `history` holds rebalance rows that other code iterates.
+BUNDLE_HISTORY_KEY = "bundle_history"
+BUNDLE_HISTORY_MAX = 40
+
+
+def note_bundle_version(state: dict, bundle: dict,
+                        session_iso: str) -> Optional[dict]:
+    """Record the bundle a slot runs, once per version.
+
+    Appends a row to state[BUNDLE_HISTORY_KEY] the first time a run loads a
+    bundle whose version differs from the last row's, and returns that row
+    (None when nothing was written). The row names the version it
+    replaced and, for a process bundle, the selection it was built from
+    (year, cutoff, picks, file sha256, seal). Bookkeeping only: it reads
+    nothing but the two dicts, changes no other key, and never raises —
+    a bundle without a version, or a damaged history, simply records
+    nothing or starts a fresh list.
+    """
+    try:
+        version = bundle.get("version") if isinstance(bundle, dict) else None
+        if not isinstance(version, str) or not version:
+            return None
+        hist = state.get(BUNDLE_HISTORY_KEY)
+        hist = [r for r in hist if isinstance(r, dict)] if isinstance(hist, list) else []
+        last = hist[-1] if hist else None
+        if last is not None and last.get("version") == version:
+            return None
+        row = {
+            "date": session_iso,
+            "version": version,
+            "previous": last.get("version") if last else None,
+            "saved_at": bundle.get("saved_at"),
+        }
+        prov = bundle.get("provenance")
+        sel = prov.get("selection") if isinstance(prov, dict) else None
+        if isinstance(sel, dict):
+            row["selection"] = {
+                "year": sel.get("year"),
+                "cutoff": sel.get("cutoff"),
+                "picks": list(sel.get("picks") or []),
+                "file_sha256": sel.get("file_sha256") or sel.get("file_sha256_8"),
+                "seal_sha256": sel.get("seal_sha256"),
+            }
+        hist.append(row)
+        state[BUNDLE_HISTORY_KEY] = hist[-BUNDLE_HISTORY_MAX:]
+        return row
+    except Exception:
+        return None
+
+
 # Every criterion must carry exactly these keys (extras like
 # `and_conditions` are allowed — the 6mo regime AND-condition needs one).
 REQUIRED_CRITERION_FIELDS = (

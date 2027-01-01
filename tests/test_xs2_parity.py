@@ -195,21 +195,33 @@ def test_old_pickle_attr_fallback_xs2():
     assert "xs_momentum_2" not in strat.last_diagnostics["sleeves"]
 
 
-# ─── 4. the built process bundle carries the 2026 construction ───────────
+# ─── 4. the built process bundle carries the selected construction ───────
 
 @pytest.mark.skipif(not PROCESS_PKL.exists(),
                     reason=f"process bundle not built yet: {PROCESS_PKL}")
-def test_process_bundle_2026_construction():
+def test_process_bundle_construction():
     """model/combo_v2_process/model.pkl (built by scripts/build_variant.py
-    --variant process from the real selection_2026.json) must carry the
+    --variant process from the real selection file) must carry the
     measured WS3 object: plain equal 1/3 blend of xs(top30) + dual +
     xs2(top50), residual OFF, and NO in-strategy overlays (no SPY gate, no
-    book gate, no freeze — process_spec_v2)."""
+    book gate, no freeze — process_spec_v2).
+
+    Since 2027-01-01 the bundle is the 2027 one (selection_2027.json,
+    cutoff 2026-12-31): the same three picks as the 2026 bootstrap, so the
+    construction asserted below is unchanged; the version names the year
+    and the selection file, and the provenance carries its full sha256."""
     from core.runner import load_model_bundle
 
     bundle = load_model_bundle(PROCESS_PKL)
     assert bundle["strategy_type"] == "direct_weights"
-    assert bundle["version"].startswith("combo_v2_process.2026."), bundle["version"]
+    assert bundle["version"] == "combo_v2_process.2027.3cef1be7", bundle["version"]
+    selection = bundle["provenance"]["selection"]
+    assert selection["year"] == 2027 and selection["cutoff"] == "2026-12-31"
+    assert selection["file_sha256"].startswith(selection["file_sha256_8"])
+    assert len(selection["file_sha256"]) == 64 and len(selection["seal_sha256"]) == 64
+    assert list(selection["sharpes"]) == selection["picks"]
+    assert selection["data_revision_shas"]["strategies_code_hash"] == "d96673b28e"
+    assert "/Users/" not in selection["file"]
 
     c = bundle["combo_config"]
     third = 1.0 / 3.0
