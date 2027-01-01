@@ -112,3 +112,70 @@ never rewritten; `wf_select.py` refuses a second run.
 - Yahoo's data for the appended window is a single fetch on 2027-01-01.
   The raw fetch and its sha256 are kept locally; data files are not
   committed (repo convention), the manifest is.
+
+---
+
+## Addendum 1 — 2027-01-01, before any scoring
+
+Written after the fetch and the first build attempt, which stopped on
+rules 9 and 10 exactly as intended. At this point no score for the 2027
+leg exists: there is no `results/v7/trials/wf_score_v2.csv`, no
+`results/v7/wf/scores_v2.csv`, no weight frame built on an extended
+panel, and no extended panel file. What was looked at is price data
+only.
+
+### What stopped the run
+
+57 tickers unextended (limit 31) and 7 macro series failing the gate:
+
+- 13 tickers Yahoo serves nothing for, 15 it serves one stray bar or a
+  later symbol's bars for. These 28 left the market or changed symbol
+  between April and December (EA, KVUE, HOLX, EXAS, TECH, …). They end
+  with the frozen panel, as rule 5 and the known limits say. Unchanged.
+- 29 series (22 tickers, 7 sector ETFs that are also macro series)
+  failed the splice gate. **Cause, established for all 29:** each has
+  exactly one step in its frozen/fetched price ratio, downward, dated
+  2026-03-23 to 2026-03-27, and each step equals — to three decimals —
+  a cash dividend that went ex on that very date (MO 1.648%, BBY 1.5%,
+  XLU 0.694%, …; SOXS and TZA after undoing their later 1:10 reverse
+  split). The frozen bars were downloaded on 2026-03-28, when Yahoo had
+  not yet worked the last week's dividends into its adjusted prices.
+  There is no step anywhere else in the overlap back to 2026-02-02.
+
+So the gate of rule 5 was refusing series for a property of the frozen
+download, not for bad data. And rule 4's factor — a median over ten
+bars — was slightly wrong for every series with such a step that stayed
+under the gate (QQQ, XLK, XLY, XLC, XLI and small payers): it sat
+between the two ratio levels and would have put a spurious move of up
+to half the dividend on the first appended day.
+
+### Rules 4 and 5 as amended (everything else stands)
+
+4′. **Splice factor.** `f` = frozen close / fetched close **on the
+    ticker's last frozen bar**, i.e. the appended bars are chain-linked
+    to the frozen series at the point where it ends. That bar must exist
+    in the fetch, and at least 5 of the last 10 frozen bars must. The
+    volume factor `g` is unchanged (median over those bars).
+5′. **Splice gate.** Over the price ratios of those last 10 bars, in
+    date order, every change from one bar to the next must be within
+    ±0.05%, except that **one** drop of at most 5% is allowed (a cash
+    dividend not yet in the frozen prices). A rise above 0.05%, a drop
+    above 5%, or a second drop: not extended, as before.
+
+The stop condition of rule 10 (more than 31 unextended) and rule 9
+(every macro series must extend to 2026-12-31) are unchanged and are
+applied to the rebuilt panel.
+
+### Also recorded
+
+- Rule 1 is checked on values: every frozen cell exactly equal, empty
+  cells in the same places, same dates and index type, same columns in
+  the same order. Volume columns that the frozen panel stores as
+  integers are stored as floats in the extended panel, because a column
+  that may end must be able to hold an empty cell; every such integer is
+  below 2^53, so the values are exactly equal. The count is written to
+  the manifest.
+- One series was cut by rule 7: MRNA, before 2026-08-19.
+- The frozen panel therefore books those late-March dividends as price
+  losses on their ex-dates (0.1%–1.7%, one day, 29 series plus smaller
+  ones). That is a property of the frozen record and stays.
