@@ -71,12 +71,16 @@ def cutoff_to_year(cutoff: str) -> int:
 
 def data_revision_info() -> dict:
     """Pin WHAT data/code this selection was computed from: sha256 of the
-    frozen input panel (data_cache.pkl — the panel exp_lib scoring reads)
-    and the strategy-code hash that keys every cached weight frame."""
-    cache = ROOT / "data_cache.pkl"
-    return {
-        "data_cache_pkl": {"path": "data_cache.pkl",
-                           "sha256": _sha256_file(cache)},
+    input panel exp_lib scoring reads and the strategy-code hash that keys
+    every cached weight frame. With the frozen panel (data_cache.pkl) the
+    record is unchanged from the 2026 bootstrap. With an extended panel
+    (WF_PANEL_FILE, built by panel_extend.py) it also names the frozen
+    panel it extends and the extension manifest, and it REFUSES a panel
+    the manifest does not describe."""
+    frozen = exp_lib.DEFAULT_PANEL
+    panel = exp_lib.panel_path()
+    info = {
+        "data_cache_pkl": {"path": panel.name, "sha256": _sha256_file(panel)},
         "strategies_code_hash": exp_lib._CODE_HASH,
         "note": ("data_cache.pkl is the frozen input panel for all wf "
                  "scoring; strategies_code_hash (sha1 of strategies.py/"
@@ -84,6 +88,64 @@ def data_revision_info() -> dict:
                  "different hash at the next selection means strategy code "
                  "changed and the equivalence audit must be re-checked"),
     }
+    if panel == frozen:
+        return info
+    stem = panel.stem  # data_cache_<end>
+    if not stem.startswith("data_cache_"):
+        raise ValueError(
+            f"{panel.name}: an extended panel is named data_cache_<end>.pkl "
+            f"(panel_extend.py output).")
+    manifest = W.WF_DIR / f"panel_extension_{stem[len('data_cache_'):]}.manifest.json"
+    if not manifest.exists():
+        raise FileNotFoundError(
+            f"{manifest} not found — an extended panel must come with its "
+            f"panel_extend.py manifest.")
+    man = json.loads(manifest.read_text())
+    sealed = (man.get("extended_panel") or {}).get("sha256")
+    if sealed != info["data_cache_pkl"]["sha256"]:
+        raise ValueError(
+            f"{panel.name} sha {info['data_cache_pkl']['sha256']!r} is not "
+            f"the panel {manifest.name} describes ({sealed!r}).")
+    frozen_sha = _sha256_file(frozen)
+    if (man.get("frozen_panel") or {}).get("sha256") != frozen_sha:
+        raise ValueError(
+            f"{manifest.name} extends a different frozen panel than the "
+            f"data_cache.pkl on disk.")
+    info["extends"] = {"path": frozen.name, "sha256": frozen_sha,
+                       "last_date": man["frozen_panel"]["last_date"]}
+    info["extension_manifest"] = {
+        "path": str(manifest.relative_to(ROOT)),
+        "sha256": _sha256_file(manifest),
+        "rule": man.get("rule"),
+        "last_session": man.get("last_session"),
+    }
+    info["note"] += ("; this selection ran on an append-only extension of "
+                     "that panel (history bit-identical, later bars spliced "
+                     "per ticker — see the extension manifest and its rule)")
+    return info
+
+
+def check_panel_reaches(cutoff: str) -> None:
+    """Refuse to score a leg on a panel that stops short of its cutoff —
+    the metric is 'all history to date', and a stale panel would silently
+    select on older data. Four days of slack cover a cutoff that falls on
+    a weekend or holiday."""
+    panel, _, _ = exp_lib.load_cache()
+    last = panel["close"].index.max()
+    if last < pd.Timestamp(cutoff) - pd.Timedelta(days=4):
+        raise ValueError(
+            f"panel {exp_lib.panel_path().name} ends {last.date()}, before "
+            f"the {cutoff} cutoff — extend it first (panel_extend.py) and "
+            f"name it with {exp_lib.PANEL_ENV}.")
+
+
+def _leg_already_ledgered(year: int, spec: dict) -> bool:
+    """True when the complete leg sits in the v1 ledger (the reuse path of
+    gather_scores) — nothing is scored, so the panel in force is moot."""
+    if not V1_SCORES_CSV.exists():
+        return False
+    v1 = pd.read_csv(V1_SCORES_CSV)
+    return set(spec["pool"]) <= set(v1[v1["leg_year"] == year]["name"])
 
 
 def gather_scores(year: int, spec: dict) -> tuple[pd.DataFrame, dict]:
@@ -208,6 +270,8 @@ def run_selection(cutoff: str, spec_path: Path | str = SPEC_V2_PATH,
             f"docstring).")
     spec = W2.load_spec_v2(spec_path)
     if scores is None:
+        if not _leg_already_ledgered(year, spec):
+            check_panel_reaches(cutoff)   # BEFORE any scoring runs
         scores, scores_source = gather_scores(year, spec)
     if data_revision is None:
         data_revision = data_revision_info()

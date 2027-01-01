@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import pickle
 import time
 from pathlib import Path
@@ -38,20 +39,56 @@ _CODE_HASH = hashlib.sha1(
 
 _CACHE = {}
 
+# Input panel. data_cache.pkl is the frozen panel every published number
+# was computed on and stays the default. A run that must see later data
+# (the live annual re-selection) names an EXTENDED panel through this
+# environment variable — see panel_extend.py; the frozen file itself is
+# never rewritten. Unset, every code path below is unchanged.
+PANEL_ENV = "WF_PANEL_FILE"
+DEFAULT_PANEL = ROOT / "data_cache.pkl"
+
+
+def panel_path() -> Path:
+    """The panel file in force (relative names resolve against the repo)."""
+    p = os.environ.get(PANEL_ENV, "").strip()
+    if not p:
+        return DEFAULT_PANEL
+    q = Path(p)
+    return q if q.is_absolute() else ROOT / q
+
+
+def panel_tag() -> str | None:
+    """None for the frozen default panel; otherwise 'panel_<sha256[:12]>'
+    of the file in force — the namespace its weight frames are cached in."""
+    path = panel_path()
+    if path == DEFAULT_PANEL:
+        return None
+    key = ("tag", str(path))
+    if key not in _CACHE:
+        h = hashlib.sha256()
+        with open(path, "rb") as f:
+            for chunk in iter(lambda: f.read(1 << 20), b""):
+                h.update(chunk)
+        _CACHE[key] = f"panel_{h.hexdigest()[:12]}"
+    return _CACHE[key]
+
 
 def load_cache() -> tuple[dict, pd.DataFrame, dict]:
-    """(panel dict, macro df, sector_map) — memoized."""
-    if "cache" not in _CACHE:
-        with open(ROOT / "data_cache.pkl", "rb") as f:
+    """(panel dict, macro df, sector_map) — memoized per panel file."""
+    path = str(panel_path())
+    if _CACHE.get("cache_path") != path:
+        with open(path, "rb") as f:
             _CACHE["cache"] = pickle.load(f)
+        _CACHE["cache_path"] = path
+        _CACHE.pop("pu", None)   # union prices belong to the panel
     c = _CACHE["cache"]
     return c["panel"], c["macro"], c["sector_map"]
 
 
 def union_prices_cached() -> pd.DataFrame:
+    panel, macro, _ = load_cache()   # first: drops a stale "pu" on a panel change
     if "pu" not in _CACHE:
         from strategies import union_prices
-        panel, macro, _ = load_cache()
         _CACHE["pu"] = union_prices(panel["close"], macro)
     return _CACHE["pu"]
 
@@ -65,7 +102,12 @@ def cached_weights(key: str, builder) -> pd.DataFrame:
     {key}.parquet files are left on disk untouched — they are published-record
     artifacts that other scripts read by explicit path.
     """
-    p = WEIGHTS_STORE / f"{key}__{_CODE_HASH}.parquet"
+    # A frame built on one panel must never be served for another: frames
+    # for a non-default panel live in their own folder, named by its sha.
+    tag = panel_tag()
+    store = WEIGHTS_STORE if tag is None else WEIGHTS_STORE / tag
+    store.mkdir(exist_ok=True)
+    p = store / f"{key}__{_CODE_HASH}.parquet"
     if p.exists():
         return pd.read_parquet(p)
     w = builder()

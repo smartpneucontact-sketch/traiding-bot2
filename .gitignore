@@ -18,3 +18,8 @@ data_norgate/
 .claude/settings.local.json
 .claude/scheduled_tasks.lock
 .claude/scheduled_tasks.json
+
+# Extended research panels and the raw fetches behind them (regenerable
+# in principle, large in practice; the manifest under results/ is tracked)
+data_cache_*.pkl
+data_ext/
