@@ -207,10 +207,13 @@ def test_a_difference_nobody_can_name_is_reported_never_added(slot):
     assert not problems(apply_corrections(ts_ms, raw, [], named)[1])
 
 
+# Scored from the last close BEFORE each test's start date (window_points,
+# 2027-01-01). The primary and the process slot started on a Monday and used
+# to be scored from that day's own close: -23.48 / -12.12 and -20.72 / +0.59.
 SCORED = {   # slot: (raw max DD, corrected max DD, raw cum, corrected cum)
-    "combo_v2": (-43.24, -33.81, -23.48, -12.12),
+    "combo_v2": (-43.24, -33.81, -23.38, -12.00),
     "combo_v2_exp": (-43.76, -33.59, -27.79, -15.88),
-    "combo_v2_process": (-49.86, -35.93, -20.72, 0.59),
+    "combo_v2_process": (-49.86, -35.93, -25.51, -5.49),
 }
 
 
@@ -2036,13 +2039,40 @@ def test_tracking_payload_scores_the_corrected_series_and_carries_the_raw(dash, 
     tr = dash._tracking_payload("combo_v2_process")
     assert tr["status"] == "ok"
     assert tr["max_drawdown_pct"] == pytest.approx(-35.93, abs=0.01)
-    assert tr["cum_return_pct"] == pytest.approx(0.59, abs=0.01)
+    assert tr["cum_return_pct"] == pytest.approx(-5.49, abs=0.01)   # from the 07-24 close
+    assert tr["equity_start"] == 96367.71 and tr["as_of"] == "2026-12-29"
     assert tr["equity_last"] == pytest.approx(91077.23, abs=0.005)
     assert tr["raw_series"]["max_drawdown_pct"] == pytest.approx(-49.86, abs=0.01)
     assert tr["raw_series"]["equity_last"] == 71785.64
     assert "TECH" in tr["series_note"] and "$19,292" in tr["series_note"]
     assert tr["series_correction"]["applied"] == 18 and "usd" not in tr["series_correction"]
     assert "series_problems" not in tr
+
+
+def test_tracking_route_fetches_spy_from_before_the_start_date(dash, wired, no_file, monkeypatch):
+    """The scorer measures from the last close BEFORE the start date, so the
+    SPY bars must reach back before it too — or SPY's window would begin a
+    day after the account's (2027-01-01)."""
+    asked = {}
+
+    class Resp:
+        status_code = 200
+
+        def json(self):
+            return {"bars": [{"t": "2026-07-23T04:00:00Z", "c": 498.0},
+                             {"t": "2026-07-24T04:00:00Z", "c": 500.0},
+                             {"t": "2026-07-27T04:00:00Z", "c": 490.0},
+                             {"t": "2026-12-29T05:00:00Z", "c": 510.0}]}
+
+    def bars(mc, path, params, logger=None):
+        asked.update(params, path=path)
+        return Resp(), "sip"
+
+    monkeypatch.setattr(dash, "_alpaca_bars_with_fallback", bars)
+    tr = dash._tracking_payload("combo_v2_process")           # started Mon 2026-07-27
+    assert asked["start"] == "2026-07-17" and asked["path"] == "v2/stocks/SPY/bars"
+    assert tr["spy"]["cum_return_pct"] == pytest.approx(2.0, abs=1e-4)      # from Friday's 500
+    assert tr["spy"]["live_minus_2x_spy_pp"] == pytest.approx(tr["cum_return_pct"] - 4.0, abs=1e-3)
 
 
 def test_a_slot_with_nothing_to_correct_gets_the_payload_it_always_got(dash, wired, no_file, client):

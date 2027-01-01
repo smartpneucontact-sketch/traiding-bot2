@@ -28,6 +28,15 @@ Key conventions:
     zero equity. `trim_equity_padding()` is the ONE shared trim used both
     here and by dashboard._compute_performance so the two can never
     disagree about where the account's history starts.
+  - The forward-test window starts at the last close BEFORE the start
+    date — the close the first trading day's result is measured from —
+    and a close belongs to its NEW YORK session date. Alpaca stamps a
+    daily close at 20:00 New York, which is already the next day in UTC;
+    read by UTC date (the rule until 2027-01-01) a test that started on a
+    Monday lost its Friday baseline and was scored from the start day's
+    own close, i.e. without its first day (owner decision 2027-01-01;
+    OPS_LOG). See `window_points()`. `as_of` and the path dates are
+    session dates too (they used to read one day ahead).
   - Alpaca's daily closes leave out a position whose asset went inactive
     (TECH, every close since 2026-12-03). The equity points every caller
     feeds in here are the broker's closes with what they leave out put
@@ -40,8 +49,12 @@ from __future__ import annotations
 
 import math
 import threading
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import Optional
+from zoneinfo import ZoneInfo
+
+# A broker daily close belongs to the New York session it closes.
+SESSION_TZ = ZoneInfo("America/New_York")
 
 # One "month" = one rebalance cycle = 21 trading days (the cadence every
 # backtest reference number was computed at).
@@ -171,9 +184,27 @@ def derive_sigma_monthly(ref: dict) -> Optional[float]:
     return mean_m * math.sqrt(12.0) / sharpe
 
 
-def _date_iso(ts_ms: int) -> str:
-    return datetime.fromtimestamp(ts_ms / 1000.0, tz=timezone.utc).strftime(
+def session_iso(ts_ms: int) -> str:
+    """New York date of a point: the session a daily close (stamped 20:00
+    New York, 17:00 on a half day) or a daily bar (stamped at New York
+    midnight) belongs to."""
+    return datetime.fromtimestamp(ts_ms / 1000.0, tz=SESSION_TZ).strftime(
         "%Y-%m-%d")
+
+
+def window_points(points, start_date: str) -> list[tuple[int, float]]:
+    """The points a test that started on `start_date` is scored on: the
+    last point BEFORE that date — the baseline, i.e. the close the first
+    trading day's result is measured from — and every point from that date
+    on. Points with no positive value are dropped. With no earlier point
+    the window simply starts at the first one inside."""
+    clean = [(int(t), float(v)) for t, v in (points or [])
+             if v is not None and float(v) > 0]
+    inside = [p for p in clean if session_iso(p[0]) >= start_date]
+    before = [p for p in clean if session_iso(p[0]) < start_date]
+    if before:
+        inside = [max(before, key=lambda p: p[0])] + inside
+    return inside
 
 
 def compute_tracking(
@@ -237,8 +268,7 @@ def compute_tracking(
         return base
 
     start_date = start_iso[:10]
-    pts = [(int(t), float(e)) for t, e in (equity_points or [])
-           if e is not None and float(e) > 0 and _date_iso(int(t)) >= start_date]
+    pts = window_points(equity_points, start_date)
     if len(pts) < 2 or geo_ref is None:
         base["status"] = "insufficient_data"
         base["n_points"] = len(pts)
@@ -286,7 +316,7 @@ def compute_tracking(
         m_i = i / TRADING_DAYS_PER_MONTH
         exp_i = m_i * math.log1p(geo_ref)
         half_i = sigma_m * math.sqrt(m_i) if sigma_m is not None else None
-        path_dates.append(_date_iso(t))
+        path_dates.append(session_iso(t))
         path_live.append(round(math.log(e / eq[0]), 6))
         path_exp.append(round(exp_i, 6))
         path_lo.append(round(exp_i - half_i, 6) if half_i is not None else None)
@@ -295,9 +325,7 @@ def compute_tracking(
     # SPY regime context — only when the caller supplied a series.
     spy = {"cum_return_pct": None, "two_x_cum_return_pp": None,
            "live_minus_2x_spy_pp": None}
-    spy_pts = [(int(t), float(c)) for t, c in (spy_points or [])
-               if c is not None and float(c) > 0
-               and _date_iso(int(t)) >= start_date]
+    spy_pts = window_points(spy_points, start_date)
     if len(spy_pts) >= 2:
         spy_ret_pct = (spy_pts[-1][1] / spy_pts[0][1] - 1.0) * 100.0
         spy["cum_return_pct"] = round(spy_ret_pct, 4)
@@ -306,7 +334,7 @@ def compute_tracking(
 
     base.update({
         "status": "ok",
-        "as_of": _date_iso(ts[-1]),
+        "as_of": session_iso(ts[-1]),
         "n_days": n_days,
         "months_elapsed": round(months, 4),
         "equity_start": round(eq[0], 2),

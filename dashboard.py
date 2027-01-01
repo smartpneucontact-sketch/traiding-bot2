@@ -2594,9 +2594,15 @@ def _tracking_payload(model_name: str) -> Optional[dict]:
             # leaves the spy fields null.
             spy_points = None
             try:
+                # From ten days before the start: the scorer measures from
+                # the last close BEFORE the start date (window_points), so
+                # SPY needs that close too or its window would begin a day
+                # after the account's.
+                spy_from = (datetime.fromisoformat(start_iso[:10])
+                            - timedelta(days=10)).strftime("%Y-%m-%d")
                 resp, _feed = _alpaca_bars_with_fallback(
                     mc, "v2/stocks/SPY/bars",
-                    {"start": start_iso[:10], "timeframe": "1Day",
+                    {"start": spy_from, "timeframe": "1Day",
                      "limit": 10000, "adjustment": "split"},
                     logger=logger,
                 )
