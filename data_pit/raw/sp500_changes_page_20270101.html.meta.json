@@ -1,0 +1,7 @@
+{
+  "artifact": "sp500_changes_page_20270101.html",
+  "sha256": "382edc9d854ae3c9e0ed0401bb802e6190725b6a37296d4ee7c8fa5afa176b13",
+  "source": "https://en.wikipedia.org/wiki/Historical_components_of_the_S%26P_500",
+  "scraped_at": "2027-01-02T01:56:01.725474+00:00",
+  "purpose": "PIT2 \u2014 change log, moved off the constituents page on 2026-08-11 (revision 1368903137)"
+}

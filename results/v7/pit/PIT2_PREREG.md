@@ -112,3 +112,32 @@ index, and the gate and freeze engagement.
 - Tier stops are not modelled, so drawdowns here are those of the
   strategy with its own gates, not of the account with its stop layer.
 - R before 2024 uses picks chosen with hindsight.
+
+---
+
+## Addendum 1 — 2027-01-01, before any run
+
+The first start of `exp_pit_live.py` stopped at the membership step,
+before any sleeve was built and before any run: the constituents page no
+longer carries a change log. Its history shows why. On 2026-08-11
+(revision 1368903137, edit summary "move to Historical components of the
+S&P 500, format") the "Selected changes" table was moved to the article
+*Historical components of the S&P 500*. The constituents page keeps only
+the current table.
+
+What changes in the rule above, and nothing else:
+
+- The change-log events after 2026-07-14 are taken from ONE fetch of
+  that article (`data_pit/raw/sp500_changes_page_20270101.html`, 418 rows,
+  latest event 2026-12-21). The table has gained a seventh column
+  (`Refs`); it is identified by its header (effective date, added,
+  removed), not by its position or width.
+- The current constituents table — for the CIK symbol map and for the
+  end-of-2026 check — comes from the fetch of the original page already
+  made (`data_pit/raw/sp500_page_20270101.html`, 503 rows).
+- All checks stand as written, including the comparison of the moved
+  log's rows dated on or before 2026-07-14 with the frozen log (counted
+  and reported, not applied).
+
+The frozen reconstruction is still used unchanged for every date it
+covers, and the frozen parquets are still not overwritten.

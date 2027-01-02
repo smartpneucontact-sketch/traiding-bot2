@@ -1,0 +1,7 @@
+{
+  "artifact": "sp500_page_20270101.html",
+  "sha256": "82765f9379e07eb8af712e61f637bafef874e1ce0d6ef9c9d8f4a0f059a38b16",
+  "source": "https://en.wikipedia.org/wiki/List_of_S%26P_500_companies",
+  "scraped_at": "2027-01-02T01:53:00.443921+00:00",
+  "purpose": "PIT2 \u2014 membership events after the 2026-07-14 scrape"
+}
