@@ -1,0 +1,335 @@
+{
+ "panel": {
+  "file": "data_cache_2026-12-31.pkl",
+  "tag": "panel_13bd66e3edd9",
+  "code_hash": "d96673b28e"
+ },
+ "membership": {
+  "scrape_date": "2026-07-14",
+  "renames_by_cik": {
+   "VMRK": "EQR",
+   "SKYD": "PSKY"
+  },
+  "ambiguous_cik": [],
+  "n_new_events": 24,
+  "applied": [
+   {
+    "date": "2026-08-05",
+    "ticker": "FERG",
+    "action": "add"
+   },
+   {
+    "date": "2026-08-05",
+    "ticker": "EA",
+    "action": "remove"
+   },
+   {
+    "date": "2026-08-18",
+    "ticker": "RDDT",
+    "action": "add"
+   },
+   {
+    "date": "2026-08-18",
+    "ticker": "AVB",
+    "action": "remove"
+   },
+   {
+    "date": "2026-09-21",
+    "ticker": "BE",
+    "action": "add"
+   },
+   {
+    "date": "2026-09-21",
+    "ticker": "ILMN",
+    "action": "add"
+   },
+   {
+    "date": "2026-09-21",
+    "ticker": "P",
+    "action": "add"
+   },
+   {
+    "date": "2026-09-21",
+    "ticker": "BLDR",
+    "action": "remove"
+   },
+   {
+    "date": "2026-09-21",
+    "ticker": "TAP",
+    "action": "remove"
+   },
+   {
+    "date": "2026-09-21",
+    "ticker": "TTD",
+    "action": "remove"
+   },
+   {
+    "date": "2026-10-01",
+    "ticker": "VYLR",
+    "action": "add"
+   },
+   {
+    "date": "2026-10-06",
+    "ticker": "TWLO",
+    "action": "add"
+   },
+   {
+    "date": "2026-10-06",
+    "ticker": "CTVA",
+    "action": "remove"
+   },
+   {
+    "date": "2026-10-06",
+    "ticker": "WBD",
+    "action": "remove"
+   },
+   {
+    "date": "2026-10-30",
+    "ticker": "OKTA",
+    "action": "add"
+   },
+   {
+    "date": "2026-10-30",
+    "ticker": "KVUE",
+    "action": "remove"
+   },
+   {
+    "date": "2026-12-02",
+    "ticker": "SN",
+    "action": "add"
+   },
+   {
+    "date": "2026-12-02",
+    "ticker": "AES",
+    "action": "remove"
+   },
+   {
+    "date": "2026-12-04",
+    "ticker": "RKT",
+    "action": "add"
+   },
+   {
+    "date": "2026-12-04",
+    "ticker": "TECH",
+    "action": "remove"
+   },
+   {
+    "date": "2026-12-21",
+    "ticker": "LNG",
+    "action": "add"
+   },
+   {
+    "date": "2026-12-21",
+    "ticker": "ROIV",
+    "action": "add"
+   },
+   {
+    "date": "2026-12-21",
+    "ticker": "ARE",
+    "action": "remove"
+   },
+   {
+    "date": "2026-12-21",
+    "ticker": "MOS",
+    "action": "remove"
+   }
+  ],
+  "problems": [],
+  "only_in_frame_at_end": [],
+  "only_in_fresh_table": [],
+  "count_min_after": 503,
+  "count_max_after": 504,
+  "late_log_rows_not_applied": [
+   [
+    "2011-10-31",
+    "ITT |",
+    "remove"
+   ],
+   [
+    "2016-04-08",
+    "UA-C",
+    "add"
+   ],
+   [
+    "2017-11-15",
+    "IQV",
+    "add"
+   ],
+   [
+    "2017-11-15",
+    "Q",
+    "remove"
+   ],
+   [
+    "2019-03-20",
+    "TFCF",
+    "remove"
+   ],
+   [
+    "2019-03-20",
+    "TFCFA",
+    "remove"
+   ],
+   [
+    "2020-03-03",
+    "IR",
+    "add"
+   ],
+   [
+    "2020-03-03",
+    "XEC",
+    "remove"
+   ],
+   [
+    "2022-01-10",
+    "WTW",
+    "add"
+   ],
+   [
+    "2022-01-10",
+    "WTW",
+    "remove"
+   ]
+  ],
+  "frozen_rows_missing_in_fresh": [
+   [
+    "2011-10-31",
+    "ITT",
+    "remove"
+   ],
+   [
+    "2016-04-08",
+    "UA",
+    "add"
+   ],
+   [
+    "2019-03-19",
+    "FOX",
+    "remove"
+   ],
+   [
+    "2019-03-19",
+    "FOXA",
+    "remove"
+   ],
+   [
+    "2020-03-02",
+    "IR",
+    "add"
+   ],
+   [
+    "2020-03-02",
+    "XEC",
+    "remove"
+   ],
+   [
+    "2023-07-10",
+    "EG",
+    "add"
+   ],
+   [
+    "2023-07-10",
+    "RE",
+    "remove"
+   ]
+  ],
+  "errors": [],
+  "identical_to_frozen_before_scrape": true,
+  "fresh_pages": {
+   "constituents": {
+    "path": "data_pit/raw/sp500_page_20270101.html",
+    "sha256": "82765f9379e07eb8af712e61f637bafef874e1ce0d6ef9c9d8f4a0f059a38b16"
+   },
+   "change_log": {
+    "path": "data_pit/raw/sp500_changes_page_20270101.html",
+    "sha256": "382edc9d854ae3c9e0ed0401bb802e6190725b6a37296d4ee7c8fa5afa176b13"
+   }
+  },
+  "n_log_rows": 788,
+  "last_log_event": "2026-12-21",
+  "membership_tag": "f5d6747942"
+ },
+ "residual_twin_equals_original": true,
+ "off_index_share_of_research_book": {
+  "P": {
+   "inelig_mean": 0.7727375837814506,
+   "inelig_median": 0.7991776008796465,
+   "inelig_max": 0.9356522644928846,
+   "never_mean": 0.5792793891728618
+  },
+  "X": {
+   "inelig_mean": 0.7918954760537128,
+   "inelig_median": 0.8133330928746414,
+   "inelig_max": 0.9413946204669947,
+   "never_mean": 0.6048767212678288
+  },
+  "R": {
+   "inelig_mean": 0.7714933388871856,
+   "inelig_median": 0.7895592881278711,
+   "inelig_max": 0.9184490353821302,
+   "never_mean": 0.5815572505857048
+  }
+ },
+ "freeze": {
+  "engaged_days_per_year": 7.735207100591716,
+  "full_cash_days_per_year": 7.735207100591716,
+  "avg_multiplier": 0.9693047337278107,
+  "min_multiplier": 0.0
+ },
+ "missing_member_rate_by_year": {
+  "2016": 0.2331,
+  "2017": 0.2026,
+  "2018": 0.1815,
+  "2019": 0.1632,
+  "2020": 0.1362,
+  "2021": 0.1193,
+  "2022": 0.1002,
+  "2023": 0.075,
+  "2024": 0.0543,
+  "2025": 0.0338,
+  "2026": 0.0263
+ },
+ "overlays": {
+  "P_research_gate": {
+   "engaged_days_per_year": 72.03994082840237,
+   "full_cash_days_per_year": 2.0502958579881656,
+   "avg_multiplier": 0.9103413300980175,
+   "min_multiplier": 0.0
+  },
+  "P_pit_gate": {
+   "engaged_days_per_year": 28.331360946745562,
+   "full_cash_days_per_year": 0.7455621301775148,
+   "avg_multiplier": 0.9713842972841156,
+   "min_multiplier": 0.0
+  },
+  "X_research_gate_freeze": {
+   "engaged_days_per_year": 76.79289940828403,
+   "full_cash_days_per_year": 8.107988165680474,
+   "avg_multiplier": 0.8938654283082772,
+   "min_multiplier": 0.0
+  },
+  "X_pit_gate_freeze": {
+   "engaged_days_per_year": 30.47485207100592,
+   "full_cash_days_per_year": 7.828402366863906,
+   "avg_multiplier": 0.9504803783477377,
+   "min_multiplier": 0.0
+  }
+ },
+ "fidelity_gates": {
+  "failed": []
+ },
+ "live": {
+  "P": {
+   "from": "2026-07-17",
+   "account": -0.138989
+  },
+  "X": {
+   "from": "2026-07-20",
+   "account": -0.175284
+  },
+  "R": {
+   "from": "2026-07-24",
+   "account": -0.070194
+  }
+ }
+}

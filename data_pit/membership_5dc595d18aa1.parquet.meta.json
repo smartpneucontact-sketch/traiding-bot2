@@ -1,0 +1,11 @@
+{
+  "artifact": "membership_5dc595d18aa1.parquet",
+  "sha256": "e1278d3928cf05c627c81e40da538212f0e73f5c3656301660fcda26832cf09a",
+  "source": "https://en.wikipedia.org/wiki/List_of_S%26P_500_companies",
+  "built_at": "2027-01-02T01:52:58.775040+00:00",
+  "events_sha256": "46be615427836ed4e66f161962a503362a43e3197504e50f374f95cabae718c6",
+  "index_start": "2016-04-01 00:00:00",
+  "index_end": "2026-12-31 00:00:00",
+  "n_days": 2704,
+  "n_ever_members": 707
+}
