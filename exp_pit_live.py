@@ -48,7 +48,11 @@ EQUITY_PARQUET = OUT / "pit2_equity.parquet"
 
 PANEL_END = pd.Timestamp("2026-12-31")
 FROZEN_END = pd.Timestamp("2026-03-27")
-FRESH_PAGE = data_pit.RAW_DIR / "sp500_page_20270101.html"   # the ONE fresh fetch
+# The two fresh fetches (PIT2_PREREG.md and its addendum 1): the constituents
+# page, and the article its change log was moved to on 2026-08-11.
+FRESH_PAGE = data_pit.RAW_DIR / "sp500_page_20270101.html"
+FRESH_LOG_PAGE = data_pit.RAW_DIR / "sp500_changes_page_20270101.html"
+CHANGES_URL = "https://en.wikipedia.org/wiki/Historical_components_of_the_S%26P_500"
 
 TC_BPS, MARGIN_BPS, LEV_CAP = 5.0, 600.0, 2.0
 LEVERAGES = (1.0, 2.0)
@@ -82,32 +86,46 @@ WINDOWS = {
 # Membership to the panel's end — append only (pure functions)
 # ═══════════════════════════════════════════════════════════════════════════
 
-def parse_page(html: str) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """(events, current) from the Wikipedia page — the parse of
-    data_pit.fetch_sp500_events, without writing anything."""
-    tables = pd.read_html(io.StringIO(html))
-    cur_raw, chg_raw = tables[0].copy(), tables[1].copy()
-    if "Symbol" not in cur_raw.columns:
-        raise ValueError("Wikipedia layout changed: table 0 lacks 'Symbol'")
-    if chg_raw.shape[1] != 6:
-        raise ValueError("Wikipedia layout changed: change table not 6 cols")
-    chg_raw.columns = ["date", "add_ticker", "add_name",
-                       "rem_ticker", "rem_name", "reason"]
-    chg_raw["date"] = pd.to_datetime(chg_raw["date"], format="%B %d, %Y")
-    rows = []
-    for _, r in chg_raw.iterrows():
-        if pd.notna(r["add_ticker"]):
-            rows.append((r["date"], str(r["add_ticker"]).strip(), "add"))
-        if pd.notna(r["rem_ticker"]):
-            rows.append((r["date"], str(r["rem_ticker"]).strip(), "remove"))
-    events = pd.DataFrame(rows, columns=["date", "ticker", "action"]) \
-        .sort_values(["date", "ticker"]).reset_index(drop=True)
-    current = pd.DataFrame({
-        "ticker": cur_raw["Symbol"].astype(str).str.strip(),
-        "security_name": cur_raw["Security"],
-        "cik": cur_raw["CIK"],
-    })
-    return events, current
+def _flat(col) -> str:
+    """Header text of a (possibly two-level) column, lower case."""
+    parts = col if isinstance(col, tuple) else (col,)
+    return " ".join(str(p) for p in parts).lower()
+
+
+def parse_constituents(html: str) -> pd.DataFrame:
+    """Current constituents (ticker, security_name, cik) — the table with a
+    'Symbol' and a 'CIK' column, wherever it sits on the page."""
+    for t in pd.read_html(io.StringIO(html)):
+        if "Symbol" in t.columns and "CIK" in t.columns:
+            return pd.DataFrame({
+                "ticker": t["Symbol"].astype(str).str.strip(),
+                "security_name": t["Security"],
+                "cik": t["CIK"],
+            })
+    raise ValueError("Wikipedia layout changed: no constituents table")
+
+
+def parse_changes(html: str) -> pd.DataFrame:
+    """Change-log events (date, ticker, action). The table is identified by
+    its header — an effective date plus added/removed ticker columns — not
+    by position or width: it moved to its own article on 2026-08-11 and
+    gained a 'Refs' column (PIT2_PREREG.md, addendum 1)."""
+    for t in pd.read_html(io.StringIO(html)):
+        heads = [_flat(c) for c in t.columns]
+        date = [k for k, h in enumerate(heads) if "effective" in h or h.startswith("date")]
+        add = [k for k, h in enumerate(heads) if "added" in h and "ticker" in h]
+        rem = [k for k, h in enumerate(heads) if "removed" in h and "ticker" in h]
+        if len(date) == 1 and len(add) == 1 and len(rem) == 1:
+            dates = pd.to_datetime(t.iloc[:, date[0]], format="%B %d, %Y")
+            rows = []
+            for d, a, r in zip(dates, t.iloc[:, add[0]], t.iloc[:, rem[0]]):
+                if pd.notna(a):
+                    rows.append((d, str(a).strip(), "add"))
+                if pd.notna(r):
+                    rows.append((d, str(r).strip(), "remove"))
+            return pd.DataFrame(rows, columns=["date", "ticker", "action"]) \
+                .sort_values(["date", "ticker"]).reset_index(drop=True)
+    raise ValueError("Wikipedia layout changed: no change-log table")
 
 
 def rename_map(frozen_current: pd.DataFrame,
@@ -231,16 +249,27 @@ def extend_membership(mem_frozen: pd.DataFrame, frozen_events: pd.DataFrame,
     return mem, info
 
 
-def fresh_page() -> str:
-    """The one fresh fetch of the constituents page, kept as raw HTML."""
-    if FRESH_PAGE.exists():
-        return FRESH_PAGE.read_text()
-    html = data_pit._fetch_html()
-    FRESH_PAGE.write_text(html)
-    data_pit._write_meta(FRESH_PAGE, {
-        "scraped_at": pd.Timestamp.now(tz="UTC").isoformat(),
-        "purpose": "PIT2 — membership events after the 2026-07-14 scrape"})
-    return html
+def _fetch(url: str) -> str:
+    import urllib.request
+    req = urllib.request.Request(url, headers={"User-Agent": data_pit.USER_AGENT})
+    with urllib.request.urlopen(req, timeout=60) as resp:
+        return resp.read().decode("utf-8")
+
+
+def fresh_pages() -> tuple[str, str]:
+    """(constituents page, change-log article) — each fetched once and kept
+    as raw HTML; an existing file is read back, never fetched again."""
+    out = []
+    for path, url, why in (
+            (FRESH_PAGE, data_pit.WIKI_URL, "PIT2 — constituents table"),
+            (FRESH_LOG_PAGE, CHANGES_URL, "PIT2 — change log after 2026-07-14")):
+        if not path.exists():
+            path.write_text(_fetch(url))
+            data_pit._write_meta(path, {
+                "scraped_at": pd.Timestamp.now(tz="UTC").isoformat(),
+                "source": url, "purpose": why})
+        out.append(path.read_text())
+    return out[0], out[1]
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -408,7 +437,9 @@ def main() -> int:
     old = data_pit.membership_frame(px.index[px.index <= FROZEN_END])
     if not mem_frozen.loc[:FROZEN_END].reindex(columns=old.columns).equals(old):
         raise ValueError("membership differs from the frame PIT_REPORT.md used")
-    fresh_events, fresh_current = parse_page(fresh_page())
+    page, log_page = fresh_pages()
+    fresh_current = parse_constituents(page)
+    fresh_events = parse_changes(log_page)
     mem, ext = extend_membership(mem_frozen, frozen_events, frozen_current,
                                  fresh_events, fresh_current, scrape_date)
     same_before = bool(mem.loc[:scrape_date].reindex(columns=mem_frozen.columns)
@@ -416,8 +447,12 @@ def main() -> int:
     if not same_before:
         raise ValueError("membership before the frozen scrape date changed")
     ext["identical_to_frozen_before_scrape"] = same_before
-    ext["fresh_page"] = {"path": str(FRESH_PAGE.relative_to(ROOT)),
-                         "sha256": hashlib.sha256(FRESH_PAGE.read_bytes()).hexdigest()}
+    ext["fresh_pages"] = {
+        what: {"path": str(path.relative_to(ROOT)),
+               "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
+        for what, path in (("constituents", FRESH_PAGE), ("change_log", FRESH_LOG_PAGE))}
+    ext["n_log_rows"] = int(len(fresh_events))
+    ext["last_log_event"] = str(fresh_events["date"].max().date())
     ext["membership_tag"] = membership_tag(mem)
     info["membership"] = ext
     print(f"membership: {len(ext['applied'])} events applied after "

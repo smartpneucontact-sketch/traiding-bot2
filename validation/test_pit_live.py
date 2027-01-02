@@ -184,3 +184,37 @@ def test_window_stats_measures_from_the_baseline_close():
     assert PL.window_stats(eq, None, "2026-02-27")["start"] == "2026-01-01"
     assert PL.check_gate({"a": 1.0}, {"a": (1.05, 0.1)}, "g") == []
     assert len(PL.check_gate({"a": 1.0}, {"a": (1.2, 0.1)}, "g")) == 1
+
+
+def test_change_log_is_found_by_its_header_in_either_layout():
+    """July layout: six columns on the constituents page. Since 2026-08-11
+    the log sits on its own article with a seventh 'Refs' column."""
+    def page(extra_col):
+        refs_h1 = "<th rowspan='2'>Refs</th>" if extra_col else ""
+        refs = "<td>[2]</td>" if extra_col else ""
+        return f"""<html><body>
+        <table><tr><th>Symbol</th><th>Security</th><th>CIK</th></tr>
+        <tr><td>AAA</td><td>Aaa Inc</td><td>11</td></tr>
+        <tr><td>BRK.B</td><td>Berkshire</td><td>12</td></tr></table>
+        <table>
+        <tr><th rowspan='2'>Effective Date</th><th colspan='2'>Added</th>
+            <th colspan='2'>Removed</th><th rowspan='2'>Reason</th>{refs_h1}</tr>
+        <tr><th>Ticker</th><th>Security</th><th>Ticker</th><th>Security</th></tr>
+        <tr><td>December 21, 2026</td><td>LNG</td><td>Cheniere</td><td>ARE</td>
+            <td>Alexandria</td><td>Market cap</td>{refs}</tr>
+        <tr><td>October 1, 2026</td><td>VYLR</td><td>Vylor</td><td></td><td></td>
+            <td>Spin-off</td>{refs}</tr>
+        </table>
+        <table><tr><th>navbox</th><th>x</th></tr><tr><td>a</td><td>b</td></tr></table>
+        </body></html>"""
+    for extra in (False, True):
+        ev = PL.parse_changes(page(extra))
+        assert [(str(d.date()), t, a) for d, t, a in ev.itertuples(index=False)] == [
+            ("2026-10-01", "VYLR", "add"), ("2026-12-21", "ARE", "remove"),
+            ("2026-12-21", "LNG", "add")]
+        cur = PL.parse_constituents(page(extra))
+        assert list(cur["ticker"]) == ["AAA", "BRK.B"] and list(cur["cik"]) == [11, 12]
+    with pytest.raises(ValueError, match="no change-log table"):
+        PL.parse_changes("<html><table><tr><th>a</th></tr><tr><td>1</td></tr></table></html>")
+    with pytest.raises(ValueError, match="no constituents table"):
+        PL.parse_constituents("<html><table><tr><th>a</th></tr><tr><td>1</td></tr></table></html>")
