@@ -118,6 +118,12 @@
       "resolution": "2027-01-01: owner approved. core/tracking.py window_points(): the window starts at the last close before the start date, a close belongs to its New York session. Process slot -5.49% (was +0.59%) and primary -12.00% (was -12.12%) at the 2026-12-29 close; Candidate X unchanged; no max drawdown changes. Protocol files untouched. OPS_LOG 2027-01-01."
     },
     {
+      "date": "2027-01-04",
+      "label": "Universe and reference: the bot trades S&P 500 names only (its Nasdaq-100 and Russell-1000 lists come back empty; 497-499 names every day since 2026-08-31). On point-in-time S&P 500 membership the three constructions backtest at 0.90 / 0.92 / 1.05%/mo at 2x with 48-63% drawdowns - below the index (1.11%/mo at 1x) - while every scoreboard reference (3.3-3.7%/mo) comes from the 1,040-name research universe (research repo results/v7/pit/PIT2_REPORT.md). Decide: the universe to trade, what to score against, whether to keep 2x, and the Norgate run for the wider universe",
+      "kind": "decision",
+      "severity": "high"
+    },
+    {
       "date": "2027-01-20",
       "label": "Primary slot 6-month checkpoint",
       "kind": "checkpoint",

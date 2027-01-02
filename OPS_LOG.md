@@ -1581,3 +1581,50 @@ paragraph; the process and primary rows are unaffected.
 
 Expected at the 2027-01-04 run: one `[BUNDLE]` line per slot, no
 rebalance in any slot (due 01-06 / 01-07 / 01-26).
+
+## 2027-01-01 (evening) — Finding: the bot trades the S&P 500 only; what the three constructions earn on it
+
+No code or configuration change. Two facts for whoever reads the
+scoreboards, both established today and written up in the research repo
+(`results/v7/wf/SELECTION_2027_REPORT.md`, `results/v7/pit/PIT2_REPORT.md`).
+
+**1. The live universe is the S&P 500 alone.** `core/universe.py`
+documents S&P 500 + Nasdaq 100 + Russell 1000, about a thousand names.
+What it gets: 503 from the S&P page and nothing from the other two. The
+Nasdaq-100 table changed layout (a warning is logged each run); the
+Russell-1000 loop finds no `Ticker`/`Symbol` column and logs "0 symbols"
+with no warning. The union of 502 is above `MIN_HEALTHY_UNIVERSE` (400),
+so it counts as healthy and overwrites the cache. `universe_churn.json`
+holds 497–499 names on every day since its record began on 2026-08-31.
+Not changed here: it is what the three pre-registered tests have been
+trading, and changing the universe changes what they measure.
+
+**2. On that universe the constructions do not beat the index.**
+Research measurement PIT2 (rule committed before any run; 20 runs;
+point-in-time S&P 500 membership to 2026-12-31; sleeves and overlays as
+the bundles carry them; tier stops not modelled):
+
+| 2016-04 to 2026-12, geometric per month / max drawdown | research universe (1,040 names) | S&P 500, point in time |
+|---|---|---|
+| primary, as live, 2x | 2.69% / −64% | 0.90% / −51% |
+| Candidate X, as live, 2x | 2.79% / −61% | 0.92% / −48% |
+| process (2026/27 picks), 2x | 3.24% / −71% | 1.05% / −63% |
+| S&P 500 index, 1x / 2x | | 1.11% / −34% and 1.45% / −59% |
+
+At 1x the constructions make 0.78% / 0.77% / 0.97% a month on
+point-in-time membership. These are upper bounds (members that left the
+market have no bars); the index figure is not. Between 77% and 79% of
+the research-universe books' weight sits on names that were not index
+members on the decision date.
+
+Consequence for reading this bot: the references on the scoreboards
+(3.68%, 3.27% and 3.40% a month) were measured on the research universe
+and do not describe what the accounts trade. Over the live windows the
+constructions lost 25–30% on point-in-time membership at 2x; the
+accounts lost 13.9% / 17.5% / 7.0%.
+
+Open, owner's decision (calendar item 2027-01-04): which universe the
+bot should trade and what the accounts are scored against; whether 2x is
+worth keeping (on this universe it adds about 0.1 point a month and
+roughly doubles the drawdown); the Norgate run, which is the only way to
+check the wider universe where all of the backtested excess sits.
