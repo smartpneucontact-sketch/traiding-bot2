@@ -175,3 +175,98 @@ the backtested excess sits, it is the part free data cannot check for
 survivorship, and it came with drawdowns of 61% to 71% at 2x. That
 needs point-in-time data for the wider universe (the pending Norgate
 run), not another pass over this panel.
+
+## Added 2027-01-02: what to expect per month (reporting arithmetic, not pre-registered)
+
+On 2027-01-02 the owner declined the Norgate run and asked what the
+accounts can be expected to make per month and whether a strategic
+change exists. `report_expect.py` re-reads the curves of this
+measurement — no strategy run, no ledger row — and writes
+`expect_2027-01-02.json`. Nothing in this section was pre-registered.
+
+**A month on point-in-time membership, as live at 2x (129 months).**
+
+| | primary | X | process | index 1x |
+|---|---|---|---|---|
+| geometric per month | 0.90% | 0.92% | 1.05% | 1.11% |
+| standard deviation of a month | 10.2% | 9.8% | 11.0% | 4.3% |
+| months above zero | 55% | 57% | 56% | 69% |
+| 10th / 90th percentile month | −11.7 / +13.1% | −11.9 / +12.6% | −12.1 / +13.9% | −4.7 / +6.0% |
+| worst / best month | −27.7 / +37.6% | −25.0 / +34.1% | −32.1 / +42.2% | −12.5 / +12.7% |
+| months at −10% or worse | 13% | 12% | 14% | 1% |
+| 12-month windows below zero | 29% | 35% | 30% | 12% |
+| below the peak at 2026-12-31 | −47% | −44% | −44% | −7% |
+
+All three point-in-time curves peak on 2026-06-22. At 1x the standard
+deviation of a month is 5.1–5.4%, the 10th / 90th percentiles about
+−5.6 / +7.0%, and 3% of months are at −10% or worse.
+
+**Market exposure (monthly regression on the index, full period).**
+
+| curves (primary / X / process) | beta | intercept per month | t |
+|---|---|---|---|
+| index members, 2x | 1.84 / 1.72 / 2.08 | −0.80 / −0.67 / −0.85% | −1.4 / −1.2 / −1.4 |
+| index members, 1x | 0.94 / 0.89 / 1.02 | −0.22 / −0.17 / −0.11% | −0.7 / −0.5 / −0.4 |
+| research universe, 2x | 2.38 / 2.14 / 2.96 | +0.89 / +1.16 / +1.12% | +0.9 / +1.2 / +1.1 |
+| research universe, 1x | 1.21 / 1.09 / 1.43 | +0.69 / +0.82 / +0.91% | +1.3 / +1.6 / +1.8 |
+| index at 2x (6% financing) | 2.03 | −0.60% | — |
+
+- No intercept is distinguishable from zero. On index members the
+  constructions are market exposure with a negative remainder. On the
+  research universe the remainder is positive but inside the noise even
+  before that universe's hindsight: at the measured size and residual
+  volatility, 13 to 49 years of months would be needed for t = 2.
+- From 2023 on (48 months, wide error) the research-universe books at
+  2x carry beta 3.5 (primary) and 4.1 (process) with an intercept of
+  about −0.9%/mo; the index-member books 2.7 and 2.9 with −2.4 and
+  −2.2%/mo.
+- Rough compounding if the market's arithmetic mean were 0.9%/mo (about
+  10% a year) and not the 1.2% measured here: 0.35–0.42%/mo at 2x and
+  0.49–0.66% at 1x on index members; about 0.8% and 0.7% if the
+  remainder beyond financing is taken as zero. In an average market the
+  constructions are not expected to compound faster at 2x than at 1x.
+
+**The index over a long history** (SPY with dividends reinvested,
+1994–2026, one Yahoo fetch frozen under `data_ext/expect_2027-01-02/`;
+5 bp a side, 6% a year on the borrowed part, idle cash earns nothing).
+The trend rule is Faber's: invested for the next month when the
+month-end close is above the average of the last 10 month-end closes,
+decided at that close and traded at the next session's close; 8 and 12
+months are a sensitivity check, all three reported.
+
+| | per month | max drawdown | worst year |
+|---|---|---|---|
+| held, 1x | 0.84% | −55% | −37% |
+| held, 1.5x | 0.90% | −76% | −54% |
+| held, 2x | 0.89% | −90% | −68% |
+| trend rule, 1x (10 / 8 / 12 months) | 0.71 / 0.76 / 0.78% | −28 / −28 / −21% | −22 / −22 / −13% |
+| trend rule, 1.5x | 0.82 / 0.90 / 0.92% | −40 / −40 / −31% | −32 / −32 / −19% |
+| trend rule, 2x | 0.90 / 1.01 / 1.03% | −50 / −50 / −41% | −41 / −41 / −26% |
+
+Over 2016-04..2026-12 the rule at 1x made 0.66 / 0.82 / 0.86%/mo
+against 1.11% held, and the 10-month rule lost 22% in 2022; over
+2000–2012 it made 0.45%/mo against 0.13% held. It cuts the long bear
+markets and costs in sideways ones; it does not raise the return.
+
+**The protocols' pass marks from the 2026-12-31 close.** Primary
+(1.8%/mo over 12 months): +44.1% needed by 2027-07-20; process
+(1.65%/mo): +31.1% by 2027-07-27. Share of all windows of that length
+in the point-in-time 2x curves that reach the mark without touching the
+kill level: 6.2% and 21.6%. Share that touch the kill level (a further
+fall of 22.9% / 14.7% / 28.5% for primary / X / process): 22%, 36%,
+18%. Candidate X's absolute backstop (−35%) is 7.6% below today's value
+and is passed in 57% of windows. These are unconditional frequencies
+from overlapping windows in a decade that was strong for the index.
+
+**Limits.** The intercepts and the compounding estimates are rough: 129
+months, one market, a benchmark of one index. The point-in-time curves
+remain upper bounds. The index section is a calculation on one ETF, not
+an engine run. None of this was pre-registered.
+
+**Status of the wider-universe question.** The Norgate run named above
+will not happen (owner's decision, 2027-01-02). The free route written
+up on 2026-09-29 (SEC filings of the iShares Russell funds for
+membership, Tiingo's free tier for delisted prices) is not built and
+needs a Tiingo key that has not been set. Either could show that the
+wider-universe figures are false; the table above says neither could
+show them to be reliable.
