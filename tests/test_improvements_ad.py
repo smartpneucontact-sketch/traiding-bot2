@@ -766,18 +766,49 @@ def test_program_calendar_file_is_valid():
     assert len([e for e in events if e["kind"] == "verdict"]) == 3
 
 
-def test_dashboard_calendar_view_overdue_covers_all_kinds(monkeypatch):
+def test_dashboard_calendar_view_overdue_covers_all_kinds(monkeypatch, tmp_path):
+    """Every past unresolved event is overdue whatever its kind (audit
+    fix), resolved events never appear, and at most five upcoming events
+    are listed in date order. Runs on a calendar written here, so it does
+    not depend on which real decisions happen to be open."""
+    import dashboard
+    from datetime import datetime, timedelta
+    from zoneinfo import ZoneInfo
+    today = datetime.now(ZoneInfo("America/New_York")).date()
+
+    def day(offset):
+        return (today + timedelta(days=offset)).isoformat()
+
+    events = [
+        {"date": day(-120), "label": "old decision, open", "kind": "decision", "severity": "high"},
+        {"date": day(-30), "label": "missed checkpoint", "kind": "checkpoint", "severity": "info"},
+        {"date": day(-60), "label": "old decision, closed", "kind": "decision", "severity": "high",
+         "resolved": True, "resolution": "done"},
+        {"date": day(40), "label": "future, closed early", "kind": "decision", "severity": "high",
+         "resolved": True, "resolution": "done"},
+    ] + [{"date": day(offset), "label": f"future {offset}", "kind": "measurement", "severity": "info"}
+         for offset in (70, 10, 50, 0, 30, 20, 60)]
+    (tmp_path / "program_calendar.json").write_text(json.dumps({"events": events}))
+    monkeypatch.setattr(dashboard, "__file__", str(tmp_path / "dashboard.py"))
+
+    view = dashboard._program_calendar_view()
+    assert [e["label"] for e in view["overdue"]] == ["old decision, open", "missed checkpoint"]
+    assert [e["label"] for e in view["upcoming"]] == [
+        "future 0", "future 10", "future 20", "future 30", "future 50"]
+    for e in view["overdue"] + view["upcoming"]:
+        assert not e.get("resolved")
+
+
+def test_dashboard_calendar_view_on_the_real_calendar():
+    """The Norgate decision (2026-08-30) was listed as overdue from August
+    until the owner declined the purchase on 2027-01-02; resolved, it must
+    no longer be shown."""
     import dashboard
     view = dashboard._program_calendar_view()
     assert view is not None
-    # The unresolved Norgate decision (2026-08-30) must be overdue.
-    assert any("Norgate" in e.get("label", "") for e in view["overdue"])
-    # Resolved events never appear.
-    for e in view["overdue"] + view["upcoming"]:
-        assert not e.get("resolved")
-    # A past unresolved NON-decision event must also count as overdue
-    # (audit fix) — verified by logic: every overdue entry is simply a
-    # past unresolved event, no kind filter.
+    shown = view["overdue"] + view["upcoming"]
+    assert not any(e.get("resolved") for e in shown)
+    assert not any("Norgate decision" in e.get("label", "") for e in shown)
     assert view["upcoming"] == sorted(view["upcoming"], key=lambda e: e["date"])
     assert len(view["upcoming"]) <= 5
 

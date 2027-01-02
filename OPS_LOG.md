@@ -1628,3 +1628,45 @@ bot should trade and what the accounts are scored against; whether 2x is
 worth keeping (on this universe it adds about 0.1 point a month and
 roughly doubles the drawdown); the Norgate run, which is the only way to
 check the wider universe where all of the backtested excess sits.
+
+## 2027-01-02 — Owner decision: no Norgate run. What to expect per month
+
+No code or configuration change.
+
+**Decision.** The owner declined the Norgate purchase (calendar item
+2026-08-30, open since August, now resolved). The run that would have
+re-measured the constructions on a survivorship-free wider universe
+will not happen. The 2027-01-04 item stays open for what remains: the
+universe to trade, what the accounts are scored against, and leverage.
+
+**Figures given to the owner the same day** (research repo:
+`report_expect.py` writes `results/v7/pit/expect_2027-01-02.json`; a
+section was added to `results/v7/pit/PIT2_REPORT.md`; reporting
+arithmetic on the PIT2 curves, not pre-registered):
+
+- On the S&P 500 stocks the bot trades, as live at 2x, 129 months: a
+  month has a standard deviation of about 10%; 55–57% of months are
+  above zero; eight months in ten fall between about −12% and +13%; one
+  month in seven or eight loses 10% or more; 29–35% of 12-month windows
+  end below zero.
+- The constructions are market exposure with nothing added: 1.7 to 2.1
+  times the index at the 2x setting (2.7–2.9 times from 2023 on), with
+  a remainder of −0.7 to −0.85% a month, not distinguishable from zero.
+  Expectation stated to the owner: about 0.5–1% a month, the lower end
+  in a market that returns its long-run 10% a year.
+- In an average market the constructions are not expected to compound
+  faster at 2x than at 1x (rough estimate 0.35–0.42% against 0.49–0.66%
+  a month). The index held at 2x over 1994–2026 made 0.89% a month
+  against 0.84% unlevered, with a 90% drawdown against 55%.
+- The research-universe books carry 2.1 to 3 times the index's moves at
+  2x (3.5–4.1 from 2023 on); their remainder over that exposure is +0.9
+  to +1.2% a month with t about 1.
+- Pass marks: from the 2026-12-31 close the primary needs +44% by
+  2027-07-20 for M12-GEO and the process +31% by 2027-07-27 for P12-GEO;
+  windows that strong make up 6% and 22% of the point-in-time curves.
+  The kill levels are a further 23% / 15% / 29% down (primary / X /
+  process); 22% / 36% / 18% of windows of that length touch them.
+
+**Recommendation on the table, owner's decision:** run the three slots
+at 1x. That changes the pre-registered tests (leverage is part of what
+the protocols describe) and is not made here.
